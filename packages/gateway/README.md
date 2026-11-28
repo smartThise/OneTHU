@@ -1,6 +1,6 @@
-# OneTHU Campus Gateway
+# OneTHU Gateway
 
-OneTHU 本机校园代理（开发于 `web` 分支），运行在现有的 OneTHU SDK / daemon 进程内，直接复用当前已登录的学校账号，为受支持的浏览器与经过验证的本机客户端提供校园访问。
+OneTHU 本机校园网关（开发于 `web` 分支），运行在现有的 OneTHU SDK / daemon 进程内，直接复用当前已登录的学校账号，为受支持的浏览器与经过验证的本机客户端提供校园访问。完整模式桌面端通过一级功能页 `OneTHU Gateway` 统一管理，不再提供独立浏览器管理页。
 
 现行说明：[Gateway 架构](../../docs/architecture/gateway.md) · [系统总览](../../docs/architecture.md) · [跨平台配置与限制](../../docs/guides/campus-gateway-mobile.md)。
 
@@ -24,7 +24,8 @@ onethu gateway system-disable --confirm
 - 已登记的校园业务通过受控 TLS 门面与 SDK 会话转发，由适配器统一处理直连与 WebVPN 的 Cookie 作用域、地址与 CSP 改写以及流式响应。
 - 普通浏览器访问学校身份认证站点时走透明转发，保留学校原始 TLS 握手与默认网络出口。
 - 经过签名验证的腾讯微信进程访问已登记校园服务时，走受限的官方票据桥接链路（清小搭与行在清华临时来访报备已在 Mac 端完成实测验证）；其余未命中规则的身份请求保持客户端自带的独立 Cookie。
-- 内部管理接口 `gateway.control`、主窗口出票与系统证书信任仅对本机受控通道开放，与公开 MCP 服务目录相互隔离。
+- 内部管理接口 `gateway.control`、主窗口出票与系统证书信任仅对本机受控通道开放，与公开 MCP 服务目录相互隔离；支持应用内 `sites`、`set-site`、`add-site`、`remove-site` 与 `set-banner-mode` 控制动作，持久化至 `endpoint-hints.json`。
+- `banner.mjs` 为普通浏览器顶层 HTML 文档注入封闭 Shadow DOM 的中性液态玻璃接管浮窗（采用标准 `(One / THU)` 徽标与绿点指示，支持 `first` / `always` / `off` 三档热切换、`latin1` GBK 字节无损兼容与每次响应独立 CSP `nonce`）。
 
 macOS 端通过组合 PAC 按网络服务保留原有的 HTTP/HTTPS/SOCKS 代理与 bypass 列表；Windows 端采用 CurrentUser 级代理配置并记录归属标记。若系统已配置第三方自定义 PAC/WPAD、带认证代理或其他复杂规则，网关会保持原有系统配置不变并在状态页提示兼容限制。关闭系统接入时会先比对当前系统设置，保留其他软件在此期间写入的新改动；Clash 等代理软件的节点、订阅、规则与令牌仍由原软件自行维护。
 
@@ -50,4 +51,4 @@ pnpm test:gateway
 pnpm --filter @onethu/sdk test
 ```
 
-主要模块：`src/index.mjs`（协议处理）、`policy.mjs`（目标与来源策略）、`manager.mjs`（生命周期管理）、`platform.mjs`（系统代理状态）、`clientIdentity.mjs` / `trustedClient.mjs`（微信进程校验与票据边界）、`endpointHints.mjs`（端口与地址保持）。SDK 适配与 GUI 续接的源码入口详见架构文档。
+主要模块：`src/index.mjs`（协议处理与响应拦截）、`policy.mjs`（目标、自定义域名与来源策略）、`banner.mjs`（Shadow DOM 网页接管动效与 CSP `nonce` 注入）、`certificates.mjs`（CA 与动态叶证书签发/驱逐）、`manager.mjs`（生命周期与应用内控制面）、`platform.mjs`（系统代理状态）、`clientIdentity.mjs` / `trustedClient.mjs`（微信进程校验与票据边界）、`endpointHints.mjs`（端口、站点与动效配置持久化）。SDK 适配与 GUI 续接的源码入口详见架构文档。

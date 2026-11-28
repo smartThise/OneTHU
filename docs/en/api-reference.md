@@ -82,7 +82,7 @@ The public MCP server supports `initialize`, `tools/list`, and `tools/call`, exp
 
 ## Private interfaces and authorization
 
-`desktop.*` coordinates session state, Cookie mirrors, versioned documents, and scheduled-task handoff with the main window, while `gateway.control` manages proxy listeners, local certificates, system proxy settings, diagnostics, and scoped ticket renewal. Both namespaces are reserved for authenticated local control paths and excluded from public model tool directories.
+`desktop.*` coordinates session state, Cookie mirrors, versioned documents, and scheduled-task handoff with the main window, while `gateway.control` manages OneTHU Gateway listeners, local certificates, system proxy settings, in-app site routing and custom URLs (`sites` / `set-site` / `add-site` / `remove-site`), takeover animation mode (`set-banner-mode`), diagnostics, and scoped ticket renewal. Both namespaces are reserved for authenticated local control paths and excluded from public model tool directories.
 
 Every call is governed jointly by the active account, caller-source permissions, user mode and privacy consent, and local execution policy. Scheduled tasks additionally carry a standing scope managed by the task scheduler, while local configuration changes remain restricted to trusted host interfaces.
 

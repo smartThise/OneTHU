@@ -42,7 +42,7 @@ Set up the [official Tauri prerequisites](https://v2.tauri.app/start/prerequisit
 | `packages/info-lib` | University login, roaming and 2FA hooks |
 | `packages/sdk` | Independent Node runtime, operations, policy and tasks |
 | `packages/cli` | Commands, MCP, daemon and export |
-| `packages/gateway` | Campus proxy, system integration and scoped WeChat ticket bridge |
+| `packages/gateway` | OneTHU Gateway: loopback proxy, in-app site routing and custom URLs, takeover banner, scoped WeChat ticket bridge |
 | `packages/gui` | OneGUI components, semantic tokens, themes, materials and motion |
 | `apps/desktop/src/plugins/types.ts` | Plugin API type source |
 | `apps/desktop/src/plugins/facade.ts` | Host API and permission facade |
@@ -58,10 +58,21 @@ App plugins, OH tools, external MCP servers, and Xiaoda skills each run in their
 ```bash
 pnpm typecheck
 pnpm i18n:check
+pnpm guard:onegui
+pnpm test:gateway
+pnpm build:cli
 pnpm test:onboarding
 node tools/docs-api-surface.mjs
 python3 tools/contributors-report.py
 pnpm lint:docs
+```
+
+When developing OneTHU Gateway or new CLI daemon methods against a native desktop build, run `pnpm build:cli` first and restart the local profile daemon from this checkout so the Tauri host connects to the freshly built daemon instead of an older released CLI bundle (which would otherwise return `DAEMON_UNKNOWN_METHOD`):
+
+```bash
+# macOS example: switch the resident daemon to the local build
+pnpm cli daemon stop --data-dir "$HOME/Library/Application Support/OneTHU CLI"
+pnpm cli daemon start --data-dir "$HOME/Library/Application Support/OneTHU CLI"
 ```
 
 Run the checks that cover your changes. After extracting new UI strings, run `pnpm i18n:handoff`, and keep translation edits scoped to the generated handoff files. Preview UI updates in both portrait and landscape viewports—verifying scroll bounds, click targets, keyboard navigation, and reduced-motion behavior—and test native changes on real desktop or mobile hardware alongside local builds.

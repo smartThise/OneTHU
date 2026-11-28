@@ -1,15 +1,17 @@
-# Gateway 架构
+# OneTHU Gateway 架构
 
 
 中文 · [English](../en/architecture/gateway.md) · [系统总览](../architecture.md)
 
 ## 目标与控制面
 
-Gateway 让同一台设备上受支持的系统浏览器与校园客户端直接复用 OneTHU 已授权的学校会话。核心实现位于 `packages/gateway`，由 SDK 或常驻 daemon 的网关管理器托管，仅在 `127.0.0.1` 回环地址上开启监听。
+OneTHU Gateway 让同一台设备上受支持的系统浏览器与校园客户端直接复用 OneTHU 已授权的学校会话。核心实现位于 `packages/gateway`，由 SDK 或常驻 daemon 的网关管理器托管，严格仅在 `127.0.0.1` 本机回环地址上开启监听（`lanListener: false`，不在局域网或校园网接口暴露代理端口）。
 
-开启本地监听、安装并信任 CA 根证书以及启用系统代理拆分为三个独立步骤，用户可按需分步控制。每个安装实例与 profile 各自生成并保管专属的 CA 证书、私钥和代理凭据。修改系统网络设置必须由用户显式触发，常规状态查询仅返回脱敏后的运行元数据。底层控制接口 `gateway.control` 仅通过私有 daemon 通道对本机主窗口开放，与面向外部智能体的公开 MCP 工具目录相互隔离。
+在桌面端完整模式下，OneTHU Gateway 独立作为一级功能页（`page: "gateway"`，实现位于 `GatewayPage.tsx` 与 `CampusGatewaySettings.tsx`）集中管理。早期的独立浏览器管理页已彻底移除（`managementUrl` 固定为 `null`），站点路由开关、自定义网址与网页接管动效均在应用内统一控制，且在网关停止状态下同样可读可写。
 
-用户既可以直接通过 Chrome、Safari、Edge 等日常系统浏览器走系统代理访问校内站点，也可以按需安装可选的独立校园浏览器组件；两条接入路径彼此独立，安装独立浏览器属于可选增强项。
+开启本地监听、安装并信任 CA 根证书以及启用系统代理拆分为三个独立步骤，用户可按需分步控制。每个安装实例与 profile 各自生成并保管专属的 CA 证书、私钥和代理凭据。修改系统网络设置与路由配置必须由用户显式触发，常规状态查询仅返回脱敏后的运行元数据。底层控制接口 `gateway.control` 仅通过私有 daemon 通道对本机主窗口开放，与面向外部智能体的公开 MCP 工具目录相互隔离；除生命周期与诊断指令外，还提供 `sites`（只读）、`set-site`、`add-site`、`remove-site` 与 `set-banner-mode` 控制动作（写操作均要求 `confirm: true`）。
+
+用户既可以直接通过 Chrome、Safari、Edge 等日常系统浏览器走系统代理访问校内站点，也可以按需使用可选的独立校园浏览器；两条接入路径彼此独立，安装独立浏览器属于可选增强项。
 
 ## 请求拓扑
 
@@ -38,9 +40,19 @@ flowchart TB
 
 对于网页 HTML/CSS/JS 中的链接、重定向地址及 CSP 策略头，网关会按白名单目标规则做对应映射（CSP 仅增补受控的允许来源），而二进制流与 `Range` 分段响应则原样保持字节语义。遇到历史遗留的明文 HTTP 校内地址时，网关仅对明确加入白名单且不带请求体的 `GET` / `HEAD` 页面导航执行 HTTPS 门面升级；涉及文件上传或表单提交的 `POST` 请求需直接使用 HTTPS 发起，由网关按单次请求直通转发。
 
-普通浏览器访问学校统一身份认证站时，流量直接沿原有网络出口转发并保留学校原始 TLS 证书；其余未列入网关接管清单的校园 HTTPS 站点同样在兼容的原代理配置下透明转发，由浏览器自行维护 TLS 握手与原站会话，只有明确登记在册的业务域名才会接入 OneTHU 会话代填。
+普通浏览器访问学校统一身份认证站时，流量直接沿原有网络出口转发并保留学校原始 TLS 证书；其余未列入网关接管清单的校园 HTTPS 站点同样在兼容的原代理配置下透明转发，由浏览器自行维护 TLS 握手与原站会话，只有明确登记在册的业务域名或用户显式添加的自定义域名才会接入 OneTHU 会话代填。
 
-源码：[index.mjs](../../packages/gateway/src/index.mjs)、[policy.mjs](../../packages/gateway/src/policy.mjs)、[campusProxy.ts](../../packages/sdk/src/node/campusProxy.ts)。
+### 自定义网址与动态站点路由
+
+用户可在应用内逐站开关内置校园站点（写入 `bypassHosts`），或添加自定义域名/网址（写入 `customHosts`，上限 128 项）。`normalizeCustomSiteHost` 负责归一化输入并强制拦截学校统一身份认证域（`id/idp/oauth/webvpn.tsinghua.edu.cn`）、IP 字面量、`localhost` 及非标准端口。通过校验的自定义域名会通过 `certificates.mjs` 的独立 `authorizeCustomHost` 回调签发叶证书，并由 `campusProxy.ts` 的 `syncCustomHosts()` 同步注册路由与 WebVPN 反向重写规则；移除站点时立即调用 `authority.evict(host)` 清除证书缓存并断开在途连接。
+
+### 网页接管提示动效
+
+`banner.mjs` 为普通浏览器经网关访问的顶层网页注入克制的 OneTHU Gateway 接管浮窗（采用标准五列 `(One / THU)` 品牌标识、自适应浅色/深色中性液态玻璃表面与脉冲绿点，约 3.1 秒后自动卸载，支持 `prefers-reduced-motion`）。应用内提供三档热切换模式并持久化至 `endpoint-hints.json`：`first`（默认，按标签页 `sessionStorage` 仅在首次进入时展示）、`always`（每次文档加载均展示）与 `off`（完全零注入）。
+
+注入器遵循严格的安全与兼容边界：仅处理非微信客户端发起的 `200 GET` 顶层无压缩 `text/html` 文档（跳过 `iframe`、JSON/API、`<meta http-equiv="refresh">` 认证跳板页及超过 4 MiB 的响应）；采用 `latin1` 无损字节视图与纯 ASCII 脚本转义，确保 UTF-8 与传统 GBK 校园页面（如 `zhjw`）均不发生字符损坏；采用封闭 Shadow DOM（`mode: 'closed'`）与 `pointer-events: none` 隔离宿主样式与交互；每次响应动态生成独立加密 `nonce`，向原有 CSP 的 `script-src`、`script-src-elem`、`style-src`、`style-src-elem` 或 `default-src` 精准增补 `'nonce-<nonce>'`，不降级原站点安全策略。
+
+源码：[index.mjs](../../packages/gateway/src/index.mjs)、[policy.mjs](../../packages/gateway/src/policy.mjs)、[certificates.mjs](../../packages/gateway/src/certificates.mjs)、[campusProxy.ts](../../packages/sdk/src/node/campusProxy.ts)、[CampusGatewaySettings.tsx](../../apps/desktop/src/components/CampusGatewaySettings.tsx)（以及新拆分的 `banner.mjs` 与 `GatewayPage.tsx`）。
 
 ## 通用 SSO 与业务会话
 
@@ -85,9 +97,9 @@ sequenceDiagram
 
 为了与用户日常使用的网络代理工具共存，Mac 端会按网络服务逐一读取原有的 HTTP/HTTPS/SOCKS 代理、bypass 绕行列表及 PAC/WPAD 状态，为每项服务动态生成专属的组合 PAC；Windows 端则读写 `CurrentUser` 配置并执行变更计划比对。常见的本地手动代理端口可直接串联组合；若检测到已有外部自定义 PAC/WPAD、需要额外账密认证的代理或无法安全解析的复杂规则，网关会保持原系统设置不变，并明确提示当前配置暂不支持自动合并。
 
-每次写入系统代理前，管理器都会重新比对变更计划，确认真实本地监听器、同用户归因链路与 CA 根证书全部就绪后再落盘生效。启用后，非校园网流量继续沿用户原有的网络服务规则转发，Clash 等工具的配置文件、节点、订阅与令牌均原封不动留在原软件中。若运行期间有其他程序修改了系统代理，OneTHU 在停用或恢复时只会清理仍归属自身的配置项，避免覆盖外部新写入的设置。
+每次写入系统代理前，管理器都会重新比对变更计划，确认真实本地监听器、同用户归因链路与 CA 根证书全部就绪后再落盘生效。启用后，非校园网流量继续沿用户原有的网络服务规则转发，Clash 等工具的配置文件、节点、订阅与令牌均原封不动留在原软件中。在 macOS 与 Windows 上使用纯 TUN 虚拟网卡模式（且未同时开启外部系统 PAC）时，浏览器先在应用层按 OneTHU PAC 将受管域名路由至 `127.0.0.1` 回环接口（绕过 `utun` / `wintun`），其余直连流量正常落入虚拟网卡分流，天然分层共存。若运行期间有其他程序修改了系统代理，OneTHU 在停用或恢复时只会清理仍归属自身的配置项，避免覆盖外部新写入的设置。
 
-私有缓存文件 `endpoint-hints.json` 负责持久化上次使用的本地监听端口与随机 PAC 路径，以便重启后尽量沿用同一端点，减少浏览器或微信因缓存旧 PAC 地址而短暂失联的情况。该缓存采用私有原子文件写入，并在加载时校验所属用户与文件类型；若历史端口已被占用，网关会直接拒绝启用并保留原网络状态。学校账号、Cookie 与服务票据一律只保存在安全会话仓中，从不写入该缓存文件。
+私有缓存文件 `endpoint-hints.json` 负责持久化上次使用的本地监听端口、随机 PAC 路径以及应用内配置的站点禁用列表（`bypassHosts`）、自定义域名（`customHosts`）与接管动画模式（`bannerMode`），以便重启后延续端点与用户配置。该缓存采用私有原子文件写入，并在加载时校验所属用户与文件类型；若历史端口已被占用，网关会直接拒绝启用并保留原网络状态。学校账号、Cookie 与服务票据一律只保存在安全会话仓中，从不写入该缓存文件。
 
 源码：[manager.mjs](../../packages/gateway/src/manager.mjs)、[platform.mjs](../../packages/gateway/src/platform.mjs)、[pac.mjs](../../packages/gateway/src/pac.mjs)、[endpointHints.mjs](../../packages/gateway/src/endpointHints.mjs)。
 

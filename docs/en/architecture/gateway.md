@@ -1,13 +1,15 @@
-# Gateway architecture
+# OneTHU Gateway architecture
 
 
 [中文](../../architecture/gateway.md) · [System overview](../architecture.md)
 
 ## Purpose and controls
 
-Gateway lets supported browsers and campus clients on the same computer share an authenticated OneTHU school session. Implemented in `packages/gateway`, it runs under the local SDK or daemon manager and listens exclusively on `127.0.0.1`.
+OneTHU Gateway lets supported browsers and campus clients on the same computer share an authenticated OneTHU school session. Implemented in `packages/gateway`, it runs under the local SDK or daemon manager and binds exclusively to `127.0.0.1` (`lanListener: false`, exposing no proxy port on campus or local area networks).
 
-Local listening, CA certificate trust, and system proxy routing are enabled as independent steps, with each installation profile generating its own CA, private key, and proxy credentials. System-level changes always require explicit user confirmation. Private `gateway.control` operations—along with credential, trust, and ticket payloads—stay internal to the host and outside public MCP discovery.
+In desktop Full mode, OneTHU Gateway ships as a dedicated top-level feature page (`page: "gateway"`, implemented in `GatewayPage.tsx` and `CampusGatewaySettings.tsx`). The earlier browser-hosted management console has been removed (`managementUrl` is always `null`); per-site routing toggles, custom URLs, and takeover animation settings are managed entirely inside the desktop app and remain editable even while the gateway is stopped.
+
+Local listening, CA certificate trust, and system proxy routing are enabled as independent steps, with each installation profile generating its own CA, private key, and proxy credentials. System-level and routing mutations always require explicit user confirmation (`confirm: true`). Private `gateway.control` operations—including lifecycle, diagnostics, `sites` (read-only), `set-site`, `add-site`, `remove-site`, and `set-banner-mode`—stay internal to the host and outside public MCP discovery.
 
 Standard browsers connect through the per-service system PAC integration, while an optional isolated campus browser uses its own dedicated authenticated entry point alongside it.
 
@@ -38,9 +40,19 @@ Requests pass origin, HTTP method, and Fetch Metadata checks before reaching the
 
 Allowlisted origins receive targeted URL, CSP, and redirect rewriting that preserves security policy, while binary payloads and `Range` requests pass through byte-for-byte. Bodyless legacy HTTP `GET` and `HEAD` navigations redirect cleanly to the HTTPS facade; `POST` requests and uploads require the client to submit directly over HTTPS.
 
-Ordinary browser connections to the identity server keep end-to-end university TLS certificates over the original route. Other campus HTTPS hosts pass through as opaque TLS tunnels over existing proxy settings, and OneTHU session cookies are attached solely to registered campus services.
+Ordinary browser connections to the identity server keep end-to-end university TLS certificates over the original route. Other campus HTTPS hosts pass through as opaque TLS tunnels over existing proxy settings, and OneTHU session cookies are attached solely to registered campus services or explicitly added custom domains.
 
-Sources: [index.mjs](../../../packages/gateway/src/index.mjs), [policy.mjs](../../../packages/gateway/src/policy.mjs), [campusProxy.ts](../../../packages/sdk/src/node/campusProxy.ts).
+### Custom URLs and in-app site routing
+
+Users can toggle built-in campus domains (`bypassHosts`) and add or remove up to 128 custom domains (`customHosts`) directly in the desktop app. `normalizeCustomSiteHost` strips URL schemes and paths while rejecting campus identity hosts (`id/idp/oauth/webvpn.tsinghua.edu.cn`), IP literals, `localhost`, and custom ports. Accepted custom hosts receive leaf certificates via a dedicated `authorizeCustomHost` callback in `certificates.mjs` and synchronize routing and WebVPN reverse-rewrite rules via `syncCustomHosts()` in `campusProxy.ts`; removing a custom site immediately evicts its cached certificate (`authority.evict(host)`) and closes active tunnels.
+
+### Page takeover animation
+
+`banner.mjs` injects a restrained monochrome Liquid Glass toast into proxied top-level browser pages—featuring the standard five-column `(One / THU)` brand mark, a pulsing green status dot, light/dark adaptability, automatic cleanup after ~3.1 seconds, and `prefers-reduced-motion` support. Three modes switch live without restarting the gateway and persist in `endpoint-hints.json`: `first` (default, shown once per tab session via `sessionStorage`), `always` (every document load), and `off` (zero injection).
+
+Injection is strictly scoped to non-client, uncompressed `200 GET` top-level `text/html` documents (skipping iframes, JSON/API responses, `<meta http-equiv="refresh">` SSO bounce shells, and bodies over 4 MiB). It uses a byte-preserving `latin1` view with pure-ASCII JS so legacy GBK campus pages (such as `zhjw`) remain byte-intact, isolates DOM and styles inside a closed Shadow DOM (`mode: 'closed'`) with `pointer-events: none`, and generates a per-response cryptographic `nonce` appended cleanly to upstream CSP directives (`script-src`, `script-src-elem`, `style-src`, `style-src-elem`, or `default-src`) without weakening page security.
+
+Sources: [index.mjs](../../../packages/gateway/src/index.mjs), [policy.mjs](../../../packages/gateway/src/policy.mjs), [certificates.mjs](../../../packages/gateway/src/certificates.mjs), [campusProxy.ts](../../../packages/sdk/src/node/campusProxy.ts), [CampusGatewaySettings.tsx](../../../apps/desktop/src/components/CampusGatewaySettings.tsx) (plus `banner.mjs` and `GatewayPage.tsx`).
 
 ## School SSO and business sessions
 
@@ -85,9 +97,9 @@ Sources: [policy](../../../packages/gateway/src/clientIdentity.mjs), [process ve
 
 On macOS, Gateway inspects proxy, bypass, and PAC/WPAD settings per network service; on Windows, it reads `CurrentUser` proxy settings and validates a composition plan before making changes. Standard manual proxies compose cleanly downstream, whereas external PAC/WPAD URLs or authenticated upstream proxies are left untouched with a clear compatibility message.
 
-Before applying system proxy settings, Gateway revalidates the plan and preflights the active listener, peer-attribution check, and local CA certificate. Non-campus traffic keeps its original route—for example, Clash subscriptions, rules, nodes, and credentials continue running in Clash undisturbed. When turning Gateway off, restoration compares live system values against the saved snapshot so changes made afterward by other tools stay intact.
+Before applying system proxy settings, Gateway revalidates the plan and preflights the active listener, peer-attribution check, and local CA certificate. Non-campus traffic keeps its original route—for example, Clash subscriptions, rules, nodes, and credentials continue running in Clash undisturbed. On macOS and Windows running pure TUN-mode proxy clients (without a competing system PAC URL), browser requests evaluate OneTHU's Layer-7 PAC first and connect to `127.0.0.1` (bypassing `utun` / `wintun`), while all other `DIRECT` traffic flows normally into the TUN interface. When turning Gateway off, restoration compares live system values against the saved snapshot so changes made afterward by other tools stay intact.
 
-A private `endpoint-hints.json` file persists listener ports and randomized PAC paths across restarts using atomic writes and ownership checks, helping browsers avoid stale PAC caches. If a saved port is busy, Gateway reports the conflict cleanly without disturbing the other process, and the hint file stores only port and path metadata.
+A private `endpoint-hints.json` file persists listener ports, randomized PAC paths, per-site toggles (`bypassHosts`), custom domains (`customHosts`), and takeover banner mode (`bannerMode`) across restarts using atomic writes and ownership checks. If a saved port is busy, Gateway reports the conflict cleanly without disturbing the other process, and the hint file never stores credentials or cookies.
 
 Sources: [manager](../../../packages/gateway/src/manager.mjs), [platform](../../../packages/gateway/src/platform.mjs), [PAC](../../../packages/gateway/src/pac.mjs), [endpoint hints](../../../packages/gateway/src/endpointHints.mjs).
 

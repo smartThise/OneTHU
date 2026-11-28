@@ -42,7 +42,7 @@ pnpm --filter @onethu/desktop android:dev
 | `packages/info-lib` | 学校登录、漫游与 2FA hooks |
 | `packages/sdk` | 独立 Node 运行时、操作、授权、任务与适配器 |
 | `packages/cli` | CLI、MCP、本机 daemon 与导出 |
-| `packages/gateway` | 校园代理、系统接入、受限微信票据桥 |
+| `packages/gateway` | OneTHU Gateway：本机回环代理、应用内站点路由与自定义网址、网页接管动效、受限微信票据桥 |
 | `packages/gui` | OneGUI 组件、语义令牌、主题、材质和动效 |
 | `apps/desktop/src/plugins/types.ts` | 插件 API 类型真源 |
 | `apps/desktop/src/plugins/facade.ts` | 宿主 API 与权限门面 |
@@ -58,10 +58,21 @@ pnpm --filter @onethu/desktop android:dev
 ```bash
 pnpm typecheck
 pnpm i18n:check
+pnpm guard:onegui
+pnpm test:gateway
+pnpm build:cli
 pnpm test:onboarding
 node tools/docs-api-surface.mjs
 python3 tools/contributors-report.py
 pnpm lint:docs
+```
+
+在桌面原生开发态联调 OneTHU Gateway 或 CLI 后台新接口时，先执行 `pnpm build:cli` 更新本仓库的打包产物，再使用本仓库 CLI 重启标准 profile 下的本机守护进程（Tauri 宿主会自动复用同版本号的运行中 daemon，避免旧版已发布 CLI 返回 `DAEMON_UNKNOWN_METHOD`）：
+
+```bash
+# macOS 示例：将后台守护进程切换至当前源码构建版本
+pnpm cli daemon stop --data-dir "$HOME/Library/Application Support/OneTHU CLI"
+pnpm cli daemon start --data-dir "$HOME/Library/Application Support/OneTHU CLI"
 ```
 
 提交前请按本次变更涉及的范围运行对应守卫脚本，使测试保持聚焦实用。提取多语言词条后可运行 `pnpm i18n:handoff`，翻译更新仅修改当前交接批次指定的文件。涉及界面改动时，在编译通过后还需进入真实浏览器与目标真机环境，逐一核验横竖屏布局、滚动到底部、点击反馈、键盘操作及「减少动态效果」模式。
