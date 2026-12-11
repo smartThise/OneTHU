@@ -79,8 +79,10 @@ export function isXkSessionError(html: string): boolean {
 
 /** Deliberately no success-by-absence: unknown English responses need read-back. */
 export function xkRejectionMessage(html: string): string | null {
-  const message = xkVisibleMessage(html);
-  const zh = /时间冲突|上课时间冲突|先修|不符合|不允许|无法选课|选课失败|提交失败|余量不足|课余量不足|人数已满|已选满|请先|验证码|超出|达不到|不满足|存在冲突|已选过|重复选课|操作被拒绝|被拒绝|失败|上限|已选课程学分/;
+  // changeZY pages can contain credit-limit copy and unrelated alerts outside the result notice.
+  const notice = /\bshowMsg\s*\(\s*(?:"([^"\r\n]{1,500})"|'([^'\r\n]{1,500})')\s*\)/i.exec(html);
+  const message = xkVisibleMessage(notice?.[1] ?? notice?.[2] ?? html);
+  const zh = /时间冲突|上课时间冲突|先修|不符合|不允许|无法选课|选课失败|提交失败|余量不足|课余量不足|人数已满|已选满|请先|验证码|超出|达不到|不满足|存在冲突|已选过|重复选课|操作被拒绝|被拒绝|失败|上限|已选课程学分|令牌.{0,20}失效/;
   const en = /\b(?:failed|failure|denied|not permitted|not allowed|cannot|unable to|unsuccessful|conflict|prerequisite|insufficient|already (?:selected|registered|enrolled)|duplicate (?:registration|selection)|(?:course|class|capacity) (?:is )?full|credit limit|exceed(?:s|ed)?|not eligible|not successful|must .{0,60} first)\b/i;
   return zh.test(message) || en.test(message) ? message.slice(0, 160) : null;
 }

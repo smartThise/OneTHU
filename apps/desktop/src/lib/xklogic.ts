@@ -5,7 +5,7 @@ import { t as i18n } from "../i18n/index.js";
  * 全部为纯函数，供 useMemo 使用；语义与插件逐条对齐。
  */
 import type { QueueCandidate, XkCourse, XkLevelTableRow, XkQueueInfo, XkSelectedRow, XkVolInfo } from "@onethu/core";
-import { buildVolIndex, matchVolIndexed, parseVolStr, ZY_LIMITS } from "@onethu/core";
+import { buildVolIndex, matchVolIndexed, normSeq, parseVolStr, ZY_LIMITS } from "@onethu/core";
 
 export type XkFlag = "bx" | "xx" | "rx" | "ty";
 
@@ -422,6 +422,33 @@ export function canAdjustZy(rows: XkRow[], code: string, seq: string, targetZy: 
     (r) => r.selected && !(r.c.code === code && r.c.seq === seq) && zyTypeOf(r) === zt && r.zy === targetZy,
   ).length;
   return count < limit;
+}
+
+/** 对齐草稿和当前选课状态；已有候补保持原排队位置。 */
+export function planXkDraft<T extends Pick<XkSelectedRow, "code" | "seq" | "zy">>(
+  selected: XkSelectedRow[], candidates: QueueCandidate[], draft: T[],
+) {
+  const key = (row: Pick<XkSelectedRow, "code" | "seq">) => `${row.code}/${normSeq(row.seq)}`;
+  const draftByKey = new Map(draft.map(course => [key(course), course]));
+  const selectedByKey = new Map(selected.map(course => [key(course), course]));
+  const queued = new Set(candidates.map(key));
+  const toDrop = selected.filter(course => !draftByKey.has(key(course)));
+  const toAdd: T[] = [];
+  const adjustments: Array<{ course: XkSelectedRow; to: number }> = [];
+  for (const [id, item] of draftByKey) {
+    const course = selectedByKey.get(id);
+    if (course) {
+      const target = Number(item.zy);
+      if ([1, 2, 3].includes(course.zy) && [1, 2, 3].includes(target) && course.zy !== target) {
+        adjustments.push({ course, to: target });
+      }
+    } else if (!queued.has(id)) {
+      toAdd.push(item);
+    }
+  }
+  // 降志愿先释放名额，同一门课无需退选重选。
+  adjustments.sort((a, b) => b.to - a.to);
+  return { toAdd, toDrop, adjustments, kept: draftByKey.size - toAdd.length - adjustments.length };
 }
 
 /* ── 培养方案覆盖检查（render.js checkPlanCoverage 移植）────── */

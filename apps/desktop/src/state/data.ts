@@ -42,7 +42,7 @@ import { helper as infoHelper } from "../lib/infoLib.js";
 import { explainNetworkError } from "../lib/transport.js";
 import { softRecover } from "../lib/reload.js";
 import { appendSecondarySchedule } from "../lib/scheduleSecondary.js";
-import { buildRows, buildSlotIndex, canAdjustZy as canAdjustZyFn, levelTypesOf, parseTimeSlots, type SlotItem, type XkRow, type XkKnote, applyKnote, rememberKnote, isSportsCourse } from "../lib/xklogic.js";
+import { buildRows, buildSlotIndex, canAdjustZy as canAdjustZyFn, levelTypesOf, parseTimeSlots, planXkDraft, type SlotItem, type XkRow, type XkKnote, applyKnote, rememberKnote, isSportsCourse } from "../lib/xklogic.js";
 import type { XkPlanItem } from "@onethu/core";
 import { useApp } from "./context.js";
 import { newsLanguage, newsCacheKey, todayNewsCacheKey } from "../lib/newsLanguage.js";
@@ -1068,6 +1068,7 @@ export function useXkWorkbench(): XkWorkbench {
   const refreshVolRef = useRef<(pool: XkVolPoolRow[], force?: boolean) => Promise<void>>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const draftSubmitInFlight = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
 
   /** 学期栏唯一真源的同步写入（state + ref 同帧一致，select 不回跳） */
@@ -1886,61 +1887,79 @@ export function useXkWorkbench(): XkWorkbench {
       setToast(i18n("state.data.579d5468a97a", { value: String(e instanceof Error ? e.message : String(e)) }));
     }
   }, []);
-  /** 提交草稿（§7.4 promoteDraft）：确认后先退全部已选（间隔 1s），再逐门选入（间隔 2s） */
+  /** 草稿差量提交：调整已有志愿、选入新课，最后逐项确认退选。 */
   const submitDraft = useCallback(async (idx: number) => {
-    const d = savedDrafts[idx];
-    if (!d) return;
-    // ── 差分提交（补退选安全）：先算三桶，绝不「全退再全选」──
-    // 同步课表语义：code+seq 完全相同才算同一门（同课号不同课序号是两门课）。
-    const key = (code: string, seq: string) => `${code}/${seq}`;
-    const wantKeys = new Set(d.courses.map((c) => key(c.code, c.seq)));
-    const haveKeys = new Set(selected.map((c) => key(c.code, c.seq)));
-    const toAdd = d.courses.filter((c) => !haveKeys.has(key(c.code, c.seq))); // 草稿里有、还没选
-    const toDrop = selected.filter((c) => !wantKeys.has(key(c.code, c.seq))); // 已选、草稿不要
-    const kept = d.courses.length - toAdd.length;
-    if (toAdd.length === 0 && toDrop.length === 0) {
-      setToast(i18n("state.data.4f59a9588280", { name: String(d.name) }));
+    const draft = savedDrafts[idx];
+    if (!draft || busy || draftSubmitInFlight.current) return;
+    const semester = semBarRef.current;
+    if (!semester || coreState !== "ready") {
+      setToast(i18n("state.data.xkDraftNotReady"));
       return;
     }
+    const { toAdd, toDrop, adjustments, kept } = planXkDraft(selected, candidates, draft.courses);
+    if (!toAdd.length && !toDrop.length && !adjustments.length) {
+      setToast(i18n("state.data.4f59a9588280", { name: draft.name }));
+      return;
+    }
+    const generation = genRef.current;
+    const assertSemester = () => {
+      if (genRef.current !== generation || semBarRef.current !== semester) {
+        throw new Error(i18n("state.data.xkDraftSemesterChanged"));
+      }
+    };
+    const assertSuccess = ({ ok, msg }: { ok: boolean; msg: string }) => {
+      if (!ok) throw new Error(msg);
+    };
     const lines = [
       i18n("state.data.3361c2cc7a9e", { count: kept }),
-      toAdd.length ? i18n("state.data.9d6825c38899", { count: toAdd.length, courses: toAdd.map((c) => c.name).join("、") }) : null,
-      toDrop.length ? i18n("state.data.661a5ba1d0ca", { count: toDrop.length, courses: toDrop.map((c) => c.name).join("、") }) : null,
+      ...adjustments.map(({ course, to }) => i18n("state.data.xkDraftAdjustLine", { name: course.name || course.code, from: course.zy, to })),
+      toAdd.length ? i18n("state.data.9d6825c38899", { count: toAdd.length, courses: toAdd.map(c => c.name).join("、") }) : null,
+      toDrop.length ? i18n("state.data.661a5ba1d0ca", { count: toDrop.length, courses: toDrop.map(c => c.name).join("、") }) : null,
     ].filter(Boolean).join("\n");
-    if (!(await confirmOk(i18nMsg("state.data.c49ed890d985", { name: String(d.name), lines: String(lines) })))) {
-      setToast(i18n("state.data.a37778f17c5f"));
-      return;
-    }
+    draftSubmitInFlight.current = true;
     setBusy("promote");
-    // 顺序铁律：先选后退。补退选窗口课程名额秒动——若先退后选，新选失败
-    // 时已退的课再也抢不回来；先选后退最坏情况是新课没选上但旧课还在，
-    // 用户回到原状可重试（永远不比提交前更差）。
+    let started = false;
     try {
-      for (let i = 0; i < toAdd.length; i++) {
-        const c = toAdd[i]!;
-        setProgress(i18n("state.data.d84b6a7e9fbd", { value: String(i + 1), length: String(toAdd.length), name: String(c.name) }));
-        await submitXkCourse(xkSession(), { code: c.code, seq: c.seq, zy: c.zy || 3, flag: c.flag });
-        if (i + 1 < toAdd.length) await new Promise((r) => setTimeout(r, 2000)); // 防验证码限速
+      if (!(await confirmOk(i18nMsg("state.data.c49ed890d985", { name: draft.name, lines })))) {
+        setToast(i18n("state.data.a37778f17c5f"));
+        return;
       }
-      for (let i = 0; i < toDrop.length; i++) {
-        // 每退一门都过玻璃警告弹窗（用户令：让人意识到这是真实退课）
-        if (!(await confirmDanger(i18nMsg("state.data.5b1ff08354a0", { name: String(toDrop[i]!.name), code: String(toDrop[i]!.code), value: String(toDrop[i]!.seq || "0") }), CONFIRM_DROP_COURSE))) {
-          setProgress(i18n("state.data.5e8ccd9c182a", { name: String(toDrop[i]!.name) }));
-          break;
+      assertSemester();
+      const session = xkSession();
+      started = true;
+      for (const { course, to } of adjustments) {
+        assertSemester();
+        setProgress(i18n("state.data.xkDraftAdjustLine", { name: course.name || course.code, from: course.zy, to }));
+        assertSuccess(await changeXkVolunteer(session, { semester, code: course.code, seq: course.seq, zy: to }));
+      }
+      // Keep existing courses until all requested additions have succeeded.
+      for (const [i, course] of toAdd.entries()) {
+        assertSemester();
+        setProgress(i18n("state.data.d84b6a7e9fbd", { value: i + 1, length: toAdd.length, name: course.name }));
+        assertSuccess(await submitXkCourse(session, { semester, code: course.code, seq: course.seq, zy: course.zy || 3, flag: course.flag }));
+        if (i + 1 < toAdd.length) await new Promise(r => setTimeout(r, 2000));
+      }
+      for (const [i, course] of toDrop.entries()) {
+        assertSemester();
+        if (!(await confirmDanger(i18nMsg("state.data.5b1ff08354a0", { name: course.name, code: course.code, value: course.seq || "0" }), CONFIRM_DROP_COURSE))) {
+          setToast(i18n("state.data.5e8ccd9c182a", { name: course.name }));
+          return;
         }
-        setProgress(i18n("state.data.d8141ccb27fe", { value: String(i + 1), length: String(toDrop.length), name: String(toDrop[i]!.name) }));
-        await dropXkCourse(xkSession(), { code: toDrop[i]!.code, seq: toDrop[i]!.seq, isQueue: false });
-        if (i + 1 < toDrop.length) await new Promise((r) => setTimeout(r, 1000));
+        assertSemester();
+        setProgress(i18n("state.data.d8141ccb27fe", { value: i + 1, length: toDrop.length, name: course.name }));
+        assertSuccess(await dropXkCourse(session, { semester, code: course.code, seq: course.seq, isQueue: false }));
+        if (i + 1 < toDrop.length) await new Promise(r => setTimeout(r, 1000));
       }
-      setToast(i18n("state.data.e90750f742dd", { name: String(d.name), length: String(toAdd.length), length2: String(toDrop.length), kept: String(kept) }));
+      setToast(i18n("state.data.xkDraftCompleted", { name: draft.name, added: toAdd.length, dropped: toDrop.length, adjusted: adjustments.length, kept }));
     } catch (err) {
-      setToast(i18n("state.data.d92ad0ceef64", { value: String(err instanceof Error ? err.message : String(err)) }));
+      setToast(i18n("state.data.d92ad0ceef64", { value: err instanceof Error ? err.message : String(err) }));
     } finally {
+      draftSubmitInFlight.current = false;
       setProgress(null);
       setBusy(null);
-      void refreshCore(); // 写后轻量自愈：只刷右栏，左栏目录/状态不动
+      if (started) void refreshCore();
     }
-  }, [savedDrafts, selected, refreshCore]);
+  }, [savedDrafts, busy, coreState, selected, candidates, refreshCore]);
 
   const addManualEvent = useCallback((name: string, day: number, slot: number) => {
     if (!name.trim()) { setToast(i18n("state.data.88fb2fce716c")); return; }

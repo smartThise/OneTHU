@@ -1527,7 +1527,7 @@ export async function dropXkCourse(
   return { ok: false, msg: opts.isQueue ? "退队结果未确认，请刷新候补列表" : "退选结果未确认，请刷新已选课程", where: "none" };
 }
 
-/** 调整志愿（changeZY；提交后固定等 1s，无轮询——v1.4.9 同款） */
+/** 调整志愿（changeZY），以写后回读的志愿值确认成功。 */
 export async function changeXkVolunteer(
   s: ZhjwxkSession,
   opts: { semester?: string; code: string; seq: string; zy: number },

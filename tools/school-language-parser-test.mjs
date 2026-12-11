@@ -5,6 +5,8 @@ import { parseSelectedCourses, parseXkCatalogPage, parseXkSelectedFull, submitXk
 import { parsePagerInfo } from "../packages/core/src/zhjwxk/xk-vol.ts";
 import { isXkCourseTable, xkRejectionMessage } from "../packages/core/src/zhjwxk/html-language.ts";
 
+import { planXkDraft } from "../apps/desktop/src/lib/xklogic.ts";
+
 let checks = 0;
 const check = (condition, label) => { assert.ok(condition, label); checks++; };
 globalThis.fetch = async () => { throw Error("School requests are forbidden in this test"); };
@@ -99,5 +101,26 @@ try {
   check(!(await changeXkVolunteer(session(), { ...opts, zy: 2 })).ok, "Unchanged preference cannot report successful adjustment");
   check((await changeXkVolunteer(session({ readback: selected("01", 2) }), { ...opts, zy: 2 })).ok, "Matching English preference read-back confirms adjustment");
   check(!(await changeXkVolunteer(session({ response: "<p>Operation not permitted</p>" }), opts)).ok, "English rejection is respected by preference changes");
+  const volunteerSuccess = '<script>showMsg("该修改志愿成功");</script><p>您的选课学分上限为 26</p>';
+  check((await changeXkVolunteer(session({ response: volunteerSuccess, readback: selected("01", 2) }), { ...opts, zy: 2 })).ok,
+    "A successful volunteer change ignores unrelated template text and verifies the new preference");
+  check(!(await changeXkVolunteer(session({ response: volunteerSuccess }), { ...opts, zy: 2 })).ok,
+    "A success notice alone does not confirm the new preference");
+  const rejection = '<script>showMsg("超出必修课第一志愿上限<br>");alert("修改前请确认")</script>';
+  check(xkRejectionMessage(rejection) === "超出必修课第一志愿上限", "The server result notice takes priority over template alerts");
+  check(xkRejectionMessage('<script>showMsg("令牌(token)失效");</script>') === "令牌(token)失效", "Expired write tokens are reported as refusals");
+  const current = [
+    { ...full[0], code: "A", zy: 1 }, { ...full[0], code: "B", zy: 3 },
+    { ...full[0], code: "UNKNOWN", zy: 0 }, { ...full[0], code: "DROP" },
+  ];
+  const plan = planXkDraft(current, [{ code: "QUEUE", seq: "01" }], [
+    { code: "B", seq: "1", zy: 1 }, { code: "A", seq: "1", zy: 3 },
+    { code: "UNKNOWN", seq: "1", zy: 1 }, { code: "QUEUE", seq: "1", zy: 1 },
+    { code: "ADD", seq: "0", zy: 3 },
+  ]);
+  assert.deepEqual(plan.adjustments.map(({ course, to }) => [course.code, course.seq, to]), [["A", "01", 3], ["B", "01", 1]]);
+  assert.deepEqual(plan.toAdd.map(course => course.code), ["ADD"]);
+  assert.deepEqual(plan.toDrop.map(course => course.code), ["DROP"]);
+  check(plan.kept === 2, "Draft diff keeps unknown preferences and waitlist positions and sorts adjustments by priority");
   console.log(`School language parser: ${checks} checks passed (offline anonymous fixtures only).`);
 } finally { globalThis.setTimeout = originalTimeout; }
