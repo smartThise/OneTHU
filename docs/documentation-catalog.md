@@ -41,6 +41,7 @@
 | [en/release-0.11.4-fix-1.md](en/release-0.11.4-fix-1.md) | 发布说明 |
 | [en/release-0.11.4-fix-2.md](en/release-0.11.4-fix-2.md) | 发布说明 |
 | [en/release-0.11.4-fix-3.md](en/release-0.11.4-fix-3.md) | 发布说明 |
+| [en/release-0.11.5.md](en/release-0.11.5.md) | 发布说明 |
 | [en/release-0.11.4.md](en/release-0.11.4.md) | 发布说明 |
 | [en/release-0.11.md](en/release-0.11.md) | 发布说明 |
 | [en/schedule-and-sync.md](en/schedule-and-sync.md) | 现行英文说明 |
@@ -169,6 +170,7 @@
 | [release-0.11.4-fix-1.md](release-0.11.4-fix-1.md) | 发布说明 |
 | [release-0.11.4-fix-2.md](release-0.11.4-fix-2.md) | 发布说明 |
 | [release-0.11.4-fix-3.md](release-0.11.4-fix-3.md) | 发布说明 |
+| [release-0.11.5.md](release-0.11.5.md) | 发布说明 |
 | [release-0.11.4.md](release-0.11.4.md) | 发布说明 |
 | [release-0.11.md](release-0.11.md) | 发布说明 |
 | [reports/2026-10-29-fix-2-runtime-audit.md](reports/2026-10-29-fix-2-runtime-audit.md) | 历史计划/研究/验收证据 |

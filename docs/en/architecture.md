@@ -2,7 +2,7 @@
 
 [中文](../architecture.md) · English
 
-This overview covers the active OneTHU 0.11 architecture on `main` and `dev3`, while earlier design proposals and research notes remain archived in the [documentation catalog](documentation-catalog.md).
+This overview covers the active OneTHU 0.11 architecture on `main` and `dev3`, while earlier design proposals and research notes remain archived in the [documentation catalog](documentation-catalog.md). For the current release, see [the architecture and source for 0.11.5](https://github.com/smartThise/OneTHU/blob/v0.11.5/docs/en/architecture.md).
 
 ```text
 React pages / three experience shells / OH capsule

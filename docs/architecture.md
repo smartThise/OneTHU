@@ -2,7 +2,7 @@
 
 中文 · [English](en/architecture.md)
 
-本文梳理 `main` / `dev3` 分支现行的 OneTHU 0.11 系统架构；早期的阶段性方案与调研文档已归档在 [文档全量清单](documentation-catalog.md) 中。
+本文梳理 `main` / `dev3` 分支现行的 OneTHU 0.11 系统架构；早期的阶段性方案与调研文档已归档在 [文档全量清单](documentation-catalog.md) 中。 0.11.5 的安装包基线另见[该版本的架构与源码](https://github.com/smartThise/OneTHU/blob/v0.11.5/docs/architecture.md)。
 
 ## 核心分层
 
