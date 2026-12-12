@@ -41,6 +41,7 @@ Current user and developer guides alongside generated API signatures reflect the
 | [en/release-0.11.4-fix-1.md](../en/release-0.11.4-fix-1.md) | Release notes |
 | [en/release-0.11.4-fix-2.md](../en/release-0.11.4-fix-2.md) | Release notes |
 | [en/release-0.11.4-fix-3.md](../en/release-0.11.4-fix-3.md) | Release notes |
+| [en/release-0.11.5.md](../en/release-0.11.5.md) | Release notes |
 | [en/release-0.11.4.md](../en/release-0.11.4.md) | Release notes |
 | [en/release-0.11.md](../en/release-0.11.md) | Release notes |
 | [en/schedule-and-sync.md](../en/schedule-and-sync.md) | English current guide |
@@ -169,6 +170,7 @@ Current user and developer guides alongside generated API signatures reflect the
 | [release-0.11.4-fix-1.md](../release-0.11.4-fix-1.md) | Release notes |
 | [release-0.11.4-fix-2.md](../release-0.11.4-fix-2.md) | Release notes |
 | [release-0.11.4-fix-3.md](../release-0.11.4-fix-3.md) | Release notes |
+| [release-0.11.5.md](../release-0.11.5.md) | Release notes |
 | [release-0.11.4.md](../release-0.11.4.md) | Release notes |
 | [release-0.11.md](../release-0.11.md) | Release notes |
 | [reports/2026-10-29-fix-2-runtime-audit.md](../reports/2026-10-29-fix-2-runtime-audit.md) | Historical evidence |

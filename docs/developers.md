@@ -12,9 +12,10 @@
 ```bash
 git clone --recurse-submodules https://github.com/smartThise/OneTHU.git
 cd OneTHU
-git switch dev3
+git switch --detach v0.11.5
 git submodule update --init --recursive
-pnpm install
+pnpm install --frozen-lockfile
+pnpm --filter @onethu/info-lib build
 pnpm dev
 ```
 

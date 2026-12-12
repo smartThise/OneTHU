@@ -2,7 +2,7 @@
 
 
 
-[0.11.4-fix-3 release notes](release-0.11.4-fix-3.md) · [CLI and resident runtime](onethu-cli.md)
+[0.11.5 release notes](release-0.11.5.md) · [CLI and resident runtime](onethu-cli.md)
 [中文](../README.md) · English
 
 Welcome to the OneTHU 0.11 documentation for users and developers. The guides below cover active 0.11 features, modes, and architecture, while earlier design proposals and research notes are archived in the full document catalog.
