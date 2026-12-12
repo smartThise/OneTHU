@@ -1,7 +1,7 @@
-import { useOneGUILocale } from "../locale.js";
-/* OneGUI · 小件：Icon / Chip / Tag / Badge / Divider 的 TS 侧 */
+/* OneGUI · 小件：Icon / Chip / Tag / Badge */
 import type { ReactNode } from "react";
-import { cx, one, scopeProps, type OGSize, type OGTone, type OneBase } from "./kit.js";
+import { useOneGUILocale } from "../locale.js";
+import { baseDomProps, cx, normalizeTone, one, type OGSize, type OGTone, type OneBase } from "./kit.js";
 
 /* ── 图标 ───────────────────────────────────────────────────────────── */
 
@@ -54,60 +54,81 @@ export interface ChipProps extends OneBase {
   children?: ReactNode;
 }
 
-/** 胶囊：筛选、标签、快速入口共用（高度与圆角走 --r-pill 家族） */
-export function Chip({ tone = "neutral", size = "md", icon, onClick, selected, disabled, onRemove, scope, className, children }: ChipProps): ReactNode {
+/** 胶囊：筛选、标签、快速入口共用（高度与圆角走 --og-radius-full 家族） */
+export function Chip({ tone = "neutral", size = "md", icon, onClick, selected, disabled, onRemove, className, children, ...base }: ChipProps): ReactNode {
   const { t: guiText } = useOneGUILocale();
   const cls = cx(
-    one("chip").size(size).tone(tone === "neutral" ? undefined : tone).state("selected", selected).state("disabled", disabled).toString(),
+    one("chip").size(size).tone(normalizeTone(tone)).state("selected", selected).state("disabled", disabled).toString(),
     onClick ? "og-chip--interactive og-interactive" : "",
     className,
   );
-  const label = <>
-    {icon ? <span className="og-chip-icon" aria-hidden="true">{icon}</span> : null}
-    <span className="og-chip-label">{children}</span>
-  </>;
+  const label = (
+    <>
+      {icon ? <span className="og-chip-icon" aria-hidden="true">{icon}</span> : null}
+      <span className="og-chip-label">{children}</span>
+    </>
+  );
   // Interactive chips are real buttons: keyboard, focus and disabled behavior
   // come from the browser. Removable chips use sibling buttons, never nesting.
-  if (onClick && !onRemove) return (
-    <button type="button" {...scopeProps(scope)} className={cls} onClick={onClick} disabled={disabled} aria-pressed={selected}>
-      {label}
-    </button>
-  );
+  if (onClick && !onRemove) {
+    return (
+      <button type="button" {...baseDomProps(base)} className={cls} onClick={onClick} disabled={disabled} aria-pressed={selected}>
+        {label}
+      </button>
+    );
+  }
   return (
-    <span {...scopeProps(scope)} className={cls} aria-disabled={disabled || undefined}>
-      {onClick ? <button type="button" className="og-chip-main og-interactive" onClick={onClick} disabled={disabled} aria-pressed={selected}>{label}</button> : label}
+    <span {...baseDomProps(base)} className={cls} aria-disabled={disabled || undefined}>
+      {onClick ? (
+        <button type="button" className="og-chip-main og-interactive" onClick={onClick} disabled={disabled} aria-pressed={selected}>
+          {label}
+        </button>
+      ) : label}
       {onRemove ? (
-        <button type="button" className="og-chip-x" aria-label={guiText("gui.action.remove")} disabled={disabled} onClick={(e) => { e.stopPropagation(); onRemove(); }}>×</button>
+        <button
+          type="button"
+          className="og-chip-x"
+          aria-label={guiText("gui.action.remove")}
+          disabled={disabled}
+          onClick={(e) => { e.stopPropagation(); onRemove(); }}
+        >
+          ×
+        </button>
       ) : null}
     </span>
   );
 }
 
 /** 只读标签（不可点、无状态层） */
-export function Tag({ tone = "neutral", children, scope, className }: { tone?: ChipProps["tone"]; children: ReactNode; scope?: string; className?: string }): ReactNode {
+export function Tag({
+  tone = "neutral", children, className, ...base
+}: { tone?: ChipProps["tone"]; children: ReactNode } & Pick<OneBase, "id" | "scope" | "className" | "titleAttr" | "data-testid">): ReactNode {
   return (
-    <span {...scopeProps(scope)} className={cx(one("tag").tone(tone === "neutral" ? undefined : tone).toString(), className)}>
+    <span {...baseDomProps(base)} className={cx(one("tag").tone(normalizeTone(tone)).toString(), className)}>
       {children}
     </span>
   );
 }
 
-export interface BadgeProps {
+export interface BadgeProps extends Pick<OneBase, "id" | "scope" | "className" | "aria-label" | "data-testid"> {
   /** 数字角标（0 时不显示） */
   count?: number;
   /** 圆点角标 */
   dot?: boolean;
-  tone?: "accent" | "error" | "warning" | "success" | "info";
+  tone?: "accent" | "brand" | "error" | "warning" | "success" | "info";
   /** 角标相对宿主的位置（有宿主时用绝对定位） */
   standalone?: boolean;
   children?: ReactNode;
-  className?: string;
 }
 
-export function Badge({ count, dot, tone = "accent", standalone, children, className }: BadgeProps): ReactNode {
+export function Badge({ count, dot, tone = "accent", standalone, children, className, ...base }: BadgeProps): ReactNode {
   const show = dot || (count ?? 0) > 0;
+  const resolvedTone = tone === "brand" || tone === "accent" ? undefined : tone;
   const badge = show ? (
-    <span className={cx(one("badge").tone(tone).variant(dot ? "dot" : "count").toString(), className)}>
+    <span
+      {...baseDomProps(base)}
+      className={cx(one("badge").tone(resolvedTone).variant(dot ? "dot" : "count").toString(), className)}
+    >
       {dot ? null : (count ?? 0) > 99 ? "99+" : count}
     </span>
   ) : null;

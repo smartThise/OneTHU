@@ -77,12 +77,27 @@ export function isXkSessionError(html: string): boolean {
   return !business && html.length < 4000 && html.includes('__vpn_hostname_data') && html.includes('__vpn_app_hostname_data');
 }
 
-/** Deliberately no success-by-absence: unknown English responses need read-back. */
-export function xkRejectionMessage(html: string): string | null {
-  // changeZY pages can contain credit-limit copy and unrelated alerts outside the result notice.
-  const notice = /\bshowMsg\s*\(\s*(?:"([^"\r\n]{1,500})"|'([^'\r\n]{1,500})')\s*\)/i.exec(html);
-  const message = xkVisibleMessage(notice?.[1] ?? notice?.[2] ?? html);
-  const zh = /时间冲突|上课时间冲突|先修|不符合|不允许|无法选课|选课失败|提交失败|余量不足|课余量不足|人数已满|已选满|请先|验证码|超出|达不到|不满足|存在冲突|已选过|重复选课|操作被拒绝|被拒绝|失败|上限|已选课程学分|令牌.{0,20}失效/;
+/** Read the actual result before inspecting template copy. Unknown responses need read-back. */
+export function xkWriteNotice(html: string, operation: "select" | "drop" | "volunteer"): { ok: boolean; message: string; queued?: boolean } | null {
+  const source = html.replace(/<!--[\s\S]*?-->/g, "");
+  const notice = /\bshowMsg\s*\(\s*(?:"([^"\r\n]{1,500})"|'([^'\r\n]{1,500})')\s*\)/i.exec(source);
+  const explicit = xkVisibleMessage(notice?.[1] ?? notice?.[2] ?? "");
+  const message = explicit || xkVisibleMessage(source);
+  const failed = /未(?:能)?(?:选课|加入队列|修改志愿|调整志愿|退选)?成功|不成功|没成功|失败|无法|不能|不允许|拒绝|令牌.{0,20}失效|\b(?:unsuccessful|not successful|failed|cannot|unable to|denied)\b/i;
+  if (failed.test(message)) return { ok: false, message: message.slice(0, 160) };
+  if (operation === "select") {
+    if (/加入(?:候补)?队列成功|successfully (?:joined|added to) (?:the )?(?:waiting list|waitlist|queue)/i.test(message)) return { ok: true, message, queued: true };
+    if (/选课成功|(?:enrollment|registration|course selection) (?:was )?successful/i.test(message)) return { ok: true, message };
+  }
+  if (explicit && operation === "volunteer" && /(?:修改|调整)志愿成功|志愿(?:修改|调整)成功|成功(?:修改|调整)志愿|^操作成功[。！!]?$|(?:preference|choice) (?:was )?(?:updated|changed) successfully/i.test(explicit)) return { ok: true, message };
+  if (explicit && operation === "drop" && /退(?:选|课|队)成功|成功退出候补|(?:dropped|withdrawn|removed from (?:the )?(?:waiting list|queue)) successfully/i.test(explicit)) return { ok: true, message };
+  const zh = /时间冲突|先修|不符合|不允许|无法选课|余量不足|人数已满|已选满|请先|验证码|超出|达不到|不满足|存在冲突|已选过|重复选课|被拒绝|(?:学分|志愿).{0,8}上限/;
   const en = /\b(?:failed|failure|denied|not permitted|not allowed|cannot|unable to|unsuccessful|conflict|prerequisite|insufficient|already (?:selected|registered|enrolled)|duplicate (?:registration|selection)|(?:course|class|capacity) (?:is )?full|credit limit|exceed(?:s|ed)?|not eligible|not successful|must .{0,60} first)\b/i;
-  return zh.test(message) || en.test(message) ? message.slice(0, 160) : null;
+  if (!explicit && /您的选课学分上限为|your (?:course )?credit limit is/i.test(message) && !/超过|超出|exceed/i.test(message)) return null;
+  return zh.test(message) || en.test(message) ? { ok: false, message: message.slice(0, 160) } : null;
+}
+
+export function xkRejectionMessage(html: string): string | null {
+  const result = xkWriteNotice(html, "volunteer");
+  return result?.ok === false ? result.message : null;
 }

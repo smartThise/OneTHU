@@ -255,13 +255,13 @@
 .og-tabbar-pill {
   position: absolute;
   top: 50%;
-  left: var(--og-space-2);
-  width: calc((100% - var(--og-space-4)) / 4);
+  left: 0;
+  width: 0;
   height: var(--og-space-7);
   border-radius: var(--og-radius-full);
   background: var(--og-accent-soft);
-  transform: translateX(0);
-  transition: transform var(--og-dur-2) var(--og-ease-spring);
+  transform: translate(0, -50%);
+  transition: transform var(--og-dur-2) var(--og-ease-spring), width var(--og-dur-2) var(--og-ease-spring);
   pointer-events: none;
 }
 

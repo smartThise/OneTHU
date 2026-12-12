@@ -27,6 +27,7 @@ mod harness_embed;
 mod overlay_win;
 #[cfg(desktop)]
 mod desktop_lifecycle;
+mod macos_chrome;
 mod updater;
 mod ws_bridge;
 mod plugins;
@@ -530,8 +531,8 @@ fn debug_log_path() -> Option<std::path::PathBuf> {
 /// setup 时注入全局句柄（命令/内部日志统一取落点，不必层层穿参）
 static LOG_APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
 
-/// Rust 侧直接写调试日志（逐跳计时 / THOS-SEED / VENUEVIEW 等）——与 JS log_debug 同一落点。
-fn debug_log_line(line: &str) {
+/// Rust 侧直接写调试日志（逐跳计时 / THOS-SEED / VENUEVIEW / MACOS-GLASS 等）——与 JS log_debug 同一落点。
+pub(crate) fn debug_log_line(line: &str) {
     // File and logcat must receive exactly the same sanitized record.
     let line = native_security::redact_log(line);
     let Some(path) = debug_log_path() else { return };
@@ -3537,6 +3538,61 @@ async fn notify_take_target(app: tauri::AppHandle) -> Result<serde_json::Value, 
         .map_err(|e| e.to_string())
 }
 
+#[cfg(mobile)]
+#[tauri::command]
+async fn notify_capsule_status(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    let handle = app
+        .state::<tauri_plugin_onethu_mobile::OnethuMobile<tauri::Wry>>()
+        .0
+        .clone();
+    handle
+        .run_mobile_plugin_async("notifyCapsuleStatus", serde_json::json!({}))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+async fn notify_capsule_sync(
+    app: tauri::AppHandle,
+    payload: String,
+) -> Result<serde_json::Value, String> {
+    let handle = app
+        .state::<tauri_plugin_onethu_mobile::OnethuMobile<tauri::Wry>>()
+        .0
+        .clone();
+    handle
+        .run_mobile_plugin_async("notifyCapsuleSync", serde_json::json!({ "payload": payload }))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+async fn notify_capsule_test(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    let handle = app
+        .state::<tauri_plugin_onethu_mobile::OnethuMobile<tauri::Wry>>()
+        .0
+        .clone();
+    handle
+        .run_mobile_plugin_async("notifyCapsuleTest", serde_json::json!({}))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+async fn notify_capsule_open_settings(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    let handle = app
+        .state::<tauri_plugin_onethu_mobile::OnethuMobile<tauri::Wry>>()
+        .0
+        .clone();
+    handle
+        .run_mobile_plugin_async("notifyCapsuleOpenSettings", serde_json::json!({}))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /* 桌面端（macOS / Windows）：暂以 not-implemented 占位，由 src/notify.rs 实现后替换。
  * 返回结构与其他未实现路径一致（ok:false + reason），前端据此在设置页显示「本平台暂不支持」。 */
 
@@ -3600,8 +3656,8 @@ fn ui_apply_insets() -> serde_json::Value {
     serde_json::json!({ "ok": false, "reason": "not-android" })
 }
 
-/// 系统栏随主题（前端每次主题应用后调用，state/theme.ts syncSystemBars）：
-/// dark=true → 状态栏/导航栏白图标；color=主题背景色 → 涂掉 edge-to-edge 垫白区。
+/// 同步系统栏主题底色。玻璃控制器根据实际显示的底色选择系统栏图标。
+/// color 不可用时，dark 决定默认底色。
 #[cfg(mobile)]
 #[tauri::command]
 async fn ui_set_bar_theme(
@@ -3891,6 +3947,30 @@ fn notify_test() -> serde_json::Value {
 #[tauri::command]
 fn notify_take_target() -> serde_json::Value {
     notify::take_target()
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn notify_capsule_status() -> serde_json::Value {
+    serde_json::json!({ "ok": false, "supported": false, "reason": "android-only" })
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn notify_capsule_sync(_payload: String) -> serde_json::Value {
+    serde_json::json!({ "ok": false, "supported": false, "reason": "android-only" })
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn notify_capsule_test() -> serde_json::Value {
+    serde_json::json!({ "ok": false, "supported": false, "reason": "android-only" })
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn notify_capsule_open_settings() -> serde_json::Value {
+    serde_json::json!({ "ok": false, "supported": false, "reason": "android-only" })
 }
 
 /* R20-A：外部作业「桌面模式」内嵌浏览（救急）。移动端点击外部作业详情链接时
@@ -4515,6 +4595,8 @@ let builder = tauri::Builder::default();
             // 「点通知把应用冷启动」的那条路径，晚一步这次点击的落点就丢了。
             #[cfg(desktop)]
             notify::init();
+            // macOS 新一代原生透明窗口 + NSGlassEffectView / NSVisualEffectView 悬浮玻璃底座
+            macos_chrome::setup_main_window(app.handle());
             // cookie 仓持久化：启动回种 + 30s 周期落盘（dirty 才写）
             {
                 let handle = app.handle().clone();
@@ -4559,13 +4641,14 @@ let builder = tauri::Builder::default();
             im_media::im_peek_text,
             im_media::im_stat_file,
             im_media::im_write_text_file,http_request,http_native,download_file,fetch_binary,save_text_file,plugin_dir_install_rust,builtin_sidecar_install,plugin_dir_import_zip,plugin_logo_data,os_is_android,device_name::device_display_name,plugin_dir_remove,state_read,state_write,state_delete,dynamic_color,
-            open_external,onethu_open_path,nfc_available,nfc_read_tag,nfc_share_text,onethu_reveal_path,open_eid_window,open_ykt_window,read_ykt_cookies,close_ykt_window,start_qr_keep_alive,stop_qr_keep_alive,widget_push,widget_clear,widget_take_target,widget_status,widget_instances,widget_pin,ui_apply_insets,save_image_to_gallery,ui_set_bar_theme,ui_haptic_tick,notify_backend,notify_open_settings,notify_permission,notify_schedule,notify_cancel,notify_pending,notify_test,notify_take_target,notify_post,notify_dismiss,open_web_modal,open_app_settings,open_ykt_submit_window,open_sports_window,open_cloud_token_window,cloud_webvpn_profile,venue_sso_set,venue_open_portal,
+            open_external,onethu_open_path,nfc_available,nfc_read_tag,nfc_share_text,onethu_reveal_path,open_eid_window,open_ykt_window,read_ykt_cookies,close_ykt_window,start_qr_keep_alive,stop_qr_keep_alive,widget_push,widget_clear,widget_take_target,widget_status,widget_instances,widget_pin,ui_apply_insets,save_image_to_gallery,ui_set_bar_theme,ui_haptic_tick,notify_backend,notify_open_settings,notify_permission,notify_schedule,notify_cancel,notify_pending,notify_test,notify_take_target,notify_post,notify_dismiss,notify_capsule_status,notify_capsule_sync,notify_capsule_test,notify_capsule_open_settings,open_web_modal,open_app_settings,open_ykt_submit_window,open_sports_window,open_cloud_token_window,cloud_webvpn_profile,venue_sso_set,venue_open_portal,
             plugins::plugin_spawn,plugins::plugin_call,plugins::plugin_notify,plugins::plugin_rpc_reply,plugins::plugin_kill,
             cli_download::cli_download_learn_resource, cli_download::cli_access_sync, cli_download::cli_download_cancel,
             cli_daemon::cli_daemon_ensure, cli_daemon::cli_daemon_request,
             cli_package::cli_package_status, cli_package::cli_package_prepare, cli_package::cli_package_install, cli_package::cli_package_uninstall,
             cli_session::cli_session_cookies_export, cli_session::cli_session_cookies_import,
-            harness_embed::harness_start,harness_embed::harness_bridge_take,harness_embed::harness_call,harness_embed::harness_notify,harness_embed::harness_rpc_reply,harness_embed::harness_stop])
+            harness_embed::harness_start,harness_embed::harness_bridge_take,harness_embed::harness_call,harness_embed::harness_notify,harness_embed::harness_rpc_reply,harness_embed::harness_stop,
+            macos_chrome::macos_chrome_info,macos_chrome::macos_set_chrome_mode,macos_chrome::macos_set_appearance,macos_chrome::macos_set_glass_style,macos_chrome::macos_set_glass_rects,macos_chrome::macos_set_sidebar_glass_rect,macos_chrome::macos_set_wallpaper])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {

@@ -18,10 +18,13 @@ function module(code, imports, extra = {}) {
 }
 const urls = module(compile('packages/core/src/learn/urls.ts'), {});
 const time = module(compile('packages/core/src/learn/time.ts'), {});
+const pagination = module(compile('packages/core/src/learn/pagination.ts'), {});
+const attachmentName = module(compile('packages/core/src/learn/attachmentName.ts'), {});
 class AuthRequiredError extends Error { constructor(message) { super(message); this.name = 'AuthRequiredError'; } }
 const { LearnClient } = module(compile('packages/core/src/learn/client.ts'), {
   '../http.js': { AuthRequiredError, HttpClient: class {} }, '../crypto/sm2.js': { encryptPassword() { throw Error('Encryption must not run in fixture'); } },
-  './urls.js': urls, '../info/htmltext.js': { decodeHtmlEntities: (text) => text }, './time.js': time,
+  './urls.js': urls, '../info/htmltext.js': { decodeHtmlEntities: (text) => text }, './time.js': time, './pagination.js': pagination,
+  './attachmentName.js': attachmentName,
 });
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
@@ -59,7 +62,7 @@ await test('complete homework keeps endpoint submission semantics and exact dead
   assert.equal(rows.filter(h => h.graded).length, 1); assert.ok(rows.every(h => h.deadline === '2026-10-20 23:59'));
 });
 const stateCode = compile('apps/desktop/src/state/data.ts');
-function stateFixture(patch = {}) {
+function stateFixture(patch = {}, globals = {}) {
   const values = [], effects = [], logs = [], calls = [];
   const learn = {
     getCurrentSemester: async () => ({ id: 'current-fixture' }),
@@ -76,10 +79,12 @@ function stateFixture(patch = {}) {
     '../lib/transport.js': { explainNetworkError: (e) => String(e.message ?? e) },
     '../lib/clients.js': { learn, info: {}, session: {}, http: {}, logLine: async (line) => logs.push(line) },
     '../lib/infoLib.js': { helper: {} }, '../lib/reload.js': {}, '../lib/xklogic.js': {},
+    '../lib/xkSession.js': { createXkSessionProvider: () => () => ({}) },
+    '../lib/scheduleSecondary.js': {}, '../lib/newsLanguage.js': {},
     './context.js': { useApp: () => ({ status: 'ready', backToLogin() { throw Error('Unexpected logout'); } }) },
     './cache.js': { cacheGet: () => null, isPreviewMode: () => false, purgeXkCaches() {} }, './cardWarn.js': {},
     './dataScope.js': { useDataScope: () => ({ preview: false, cacheGet: () => null }) },
-  });
+  }, globals);
   return { api, values, effects, learn, calls, logs };
 }
 await test('failed refresh retains last complete snapshot without notifying deletion', async () => {
@@ -105,6 +110,89 @@ await test('foreground invalidation retains snapshot and reports real failure', 
   f.learn.getAllHomework = async () => { throw Error('fixture list failed'); };
   await hook.reload(); assert.equal(f.api.getLearnSnapshot(), original);
   assert.equal(f.values[0], original); assert.equal(f.values[1], 'error'); assert.match(f.values[2], /fixture list failed/);
+});
+await test('the page refresh button bypasses a fresh cache and publishes updated homework', async () => {
+  const f = stateFixture();
+  await f.api.refreshLearnDataSilently();
+  const hook = f.api.useLearnData();
+  const gate = deferred();
+  f.learn.getAllHomework = async () => gate.promise;
+  const first = hook.reload(), second = hook.reload();
+  await flush();
+  assert.equal(f.calls.length, 2, 'parallel reloads share one fresh request');
+  gate.resolve([hw('fresh-from-server')]);
+  await Promise.all([first, second]);
+  assert.equal(f.api.getLearnSnapshot().homework[0].id, 'fresh-from-server');
+  assert.equal(f.values[1], 'ready');
+});
+await test('page refresh with an expired Learn token recovers and retries the original course request', async () => {
+  const requests = [];
+  let expired = false, recovered = 0;
+  const upstream = new LearnClient({ text: async raw => {
+    const token = new URL(raw).searchParams.get('_csrf');
+    requests.push(token);
+    if (expired && token !== 'renewed') return JSON.stringify({ status: 401 });
+    return JSON.stringify({ resultList: [{ wlkcid: expired ? 'fresh-course' : 'cached-course' }] });
+  } });
+  upstream.applyCsrf('stale-later');
+  upstream.reloginHook = async () => { recovered++; return 'renewed'; };
+  const f = stateFixture({ getCourseList: semester => upstream.getCourseList(semester) });
+  await f.api.refreshLearnDataSilently();
+  const hook = f.api.useLearnData();
+  expired = true;
+  await hook.reload();
+  assert.deepEqual(requests, ['stale-later', 'stale-later', 'renewed']);
+  assert.equal(recovered, 1);
+  assert.equal(f.values[0].courses[0].id, 'fresh-course');
+  assert.equal(f.values[1], 'ready');
+});
+await test('foreground clicks and a background refresh share one request and settle on unchanged data', async () => {
+  const f = stateFixture();
+  let changes = 0;
+  f.api.subscribeLearnData(() => changes++);
+  await f.api.refreshLearnDataSilently();
+  const original = f.api.getLearnSnapshot();
+  const gate = deferred();
+  f.learn.getAllHomework = () => gate.promise;
+  const background = f.api.refreshLearnDataSilently();
+  const hook = f.api.useLearnData();
+  const foreground = hook.reload();
+  await flush();
+  assert.equal(f.calls.length, 2, 'one initial request and one shared refresh');
+  assert.equal(f.values[1], 'loading');
+  gate.resolve(original.homework);
+  await Promise.all([background, foreground]);
+  assert.equal(changes, 1, 'unchanged data did not need another data-change broadcast');
+  assert.equal(f.values[1], 'ready', 'the page still settles even without that broadcast');
+});
+await test('a hung refresh times out, preserves the last snapshot and cannot overwrite a retry', async () => {
+  const timers = new Map();
+  let count = 0;
+  const f = stateFixture({}, {
+    setTimeout: callback => { timers.set(++count, callback); return count; },
+    clearTimeout: id => timers.delete(id),
+  });
+  await f.api.refreshLearnDataSilently();
+  const original = f.api.getLearnSnapshot();
+  const stale = deferred();
+  f.learn.getCourseList = () => stale.promise;
+  const hook = f.api.useLearnData();
+  const blocked = hook.reload();
+  await flush();
+  assert.equal(f.values[1], 'loading');
+  const [expire] = timers.values();
+  expire();
+  await blocked;
+  assert.equal(f.values[1], 'error');
+  assert.match(f.values[2], /timed out/);
+  assert.equal(f.api.getLearnSnapshot(), original);
+  f.learn.getCourseList = async () => [{ id: 'retry-course' }];
+  await hook.reload();
+  stale.resolve([{ id: 'stale-course' }]);
+  await flush();
+  assert.equal(f.values[1], 'ready');
+  assert.equal(f.api.getLearnSnapshot().courses[0].id, 'retry-course');
+  assert.equal(timers.size, 0);
 });
 await test('selected semester change starts a separate refresh and old response is discarded', async () => {
   const gate = deferred(); const f = stateFixture({ getAllHomework: async (ids) => ids[0] === 'old' ? gate.promise : [hw('new')] });

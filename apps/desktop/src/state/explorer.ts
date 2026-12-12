@@ -91,7 +91,7 @@ const listeners = new Set<() => void>();
 const KNOWN_PAGES: ReadonlySet<string> = new Set([
   "homepage", "learn", "schedule", "trace", "mail", "cloud", "thubook", "info", "life",
   "reserve", "zhjwxk", "thos", "otherinfo", "gitlab", "folder", "tasks", "services", "favs",
-  "boards", "board", "vault", "contacts", "org", "xiaoda",
+  "boards", "board", "vault", "contacts", "org", "xiaoda", "gateway",
   /* 网络学堂子页/详情页：OH 的 navigate 描述一直宣称支持这些页面，但以前不在白名单里，
      首页标签下 navigate 会被 openTab 判"未知页"直接回首页 → OH 假报成功。 */
   "learn-course", "learn-assignments", "learn-notices", "learn-files", "learn-search", "learn-semester",
@@ -246,6 +246,7 @@ const PAGE_TITLES: Partial<Record<Page, string>> = {
   get favs() { return i18n("state.explorer.60a53514eb92"); },
   get xiaoda() { return i18n("state.explorer.b1abb3dc2271"); },
   get org() { return i18n("state.explorer.b4d203dea5b9"); },
+  get gateway() { return i18n("gateway.navLabel"); },
 };
 
 /** 聚合页栏目的中文短名（tab 可深链到具体栏目：信息-新闻，但主题仍是信息） */
@@ -541,9 +542,24 @@ export function reorderTab(id: string, toIndex: number): void {
   setState({ ...state, tabs });
 }
 
-/** 移动标签页进出工作区（TabDrawer 行内「移入/移出工作区」） */
+/** 移动标签页进出工作区（TabDrawer 行内 / 右键「移入/移出工作区」；移入时同步贴靠同工作区末尾，防底板分裂） */
 export function setTabWorkspace(id: string, workspaceId: string | null): void {
-  const tabs = state.tabs.map((t) => (t.id === id ? { ...t, workspaceId } : t));
+  const target = state.tabs.find((t) => t.id === id);
+  if (!target) return;
+  const updated = { ...target, workspaceId };
+  if (workspaceId !== null) {
+    const rest = state.tabs.filter((t) => t.id !== id);
+    let lastMemberIdx = -1;
+    for (let i = 0; i < rest.length; i++) {
+      if (rest[i]!.workspaceId === workspaceId) lastMemberIdx = i;
+    }
+    if (lastMemberIdx >= 0) {
+      rest.splice(lastMemberIdx + 1, 0, updated);
+      setState({ ...state, tabs: rest });
+      return;
+    }
+  }
+  const tabs = state.tabs.map((t) => (t.id === id ? updated : t));
   setState({ ...state, tabs });
 }
 

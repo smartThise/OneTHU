@@ -120,30 +120,38 @@ let keepaliveInstalled = false;
 export function installKeepalive(): void {
   if (keepaliveInstalled) return;
   keepaliveInstalled = true;
-  void Promise.all([import("./clients.js"), import("./infoLib.js")]).then(([clients, infoLib]) => {
-    const check = createSessionKeepalive({
+  void Promise.all([import("./clients.js"), import("./infoLib.js"), import("./sharedRuntime.js")]).then(([clients, infoLib, shared]) => {
+    const ports = {
       account: () => clients.session,
       loginPending: infoLib.libLoginPending,
-      ensure: async () => {
-        if (!await infoLib.libEnsureSession()) return false;
-        return clients.learn.resume();
-      },
       persist: clients.persist,
+      publish: () => shared.usesSharedRuntime() ? clients.publishUniversitySessionForGateway() : clients.publishUniversitySession(),
+    };
+    const checkInfo = createSessionKeepalive({ ...ports, ensure: infoLib.libEnsureSession });
+    const checkLearn = createSessionKeepalive({
+      ...ports,
+      ensure: () => clients.learn.resume(),
       publish: clients.publishUniversitySession,
     });
+    const reportFailure = (scope: string, error: unknown) => {
+      const value = (error as { code?: unknown } | null)?.code;
+      const code = typeof value === "string" && /^[A-Z][A-Z0-9_]{1,80}$/.test(value) ? value : "RECOVERY_UNAVAILABLE";
+      void clients.logLine(`KEEPALIVE ${scope} ${code}`).catch(() => undefined);
+      return false;
+    };
     let running: Promise<void> | null = null;
     const tick = () => {
-      if (document.visibilityState === "hidden" || running) return;
+      if (running || (document.visibilityState === "hidden" && !shared.usesSharedRuntime())) return;
       running = (async () => {
         try {
-          if (!await check()) return;
-          await clients.logLine("KEEPALIVE verified and published").catch(() => undefined);
+          const infoReady = await checkInfo().catch(error => reportFailure("info", error));
+          if (infoReady) await clients.logLine("KEEPALIVE verified and published").catch(() => undefined);
+          await checkLearn().catch(error => reportFailure("learn", error));
+          if (!infoReady) return;
           const { gitlabEnsureSession } = await import("../state/gitlab.js");
           await gitlabEnsureSession();
         } catch (error) {
-          const value = (error as { code?: unknown })?.code;
-          const code = typeof value === "string" && /^[A-Z][A-Z0-9_]{1,80}$/.test(value) ? value : "RECOVERY_UNAVAILABLE";
-          await clients.logLine("KEEPALIVE " + code).catch(() => undefined);
+          reportFailure("gitlab", error);
         }
       })().finally(() => { running = null; });
     };

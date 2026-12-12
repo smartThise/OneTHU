@@ -30,6 +30,57 @@ export function parseTimeSlots(time: string): TimeSlot[] {
 }
 export const dayName = (d: number): string => DAY_NAMES[d] ?? "";
 
+// Each pair spans the first and last consecutive teaching period in one registration slot.
+export const XK_SLOT_RANGE = [
+  [480, 575], [590, 735], [810, 905], [920, 1015], [1025, 1120], [1160, 1305],
+] as const;
+
+/** 外校钟点解析 v2（北大/北外官方 xlsx 时间描述全格式实证）：
+ *  支持周X/星期X、复合日「周二、四」「星期二/星期日」、多段「、;；」分隔、
+ *  破折号—–-通吃、全角括号、课级/段级「单周」「双周」、周段「(1-16周)」。
+ *  返回钟点块 + 展示标签（单双周/周段）。 */
+interface ClockRange { day: number; begin: number; end: number; tag: string }
+export function clockRangesOf(note: string, time: string): ClockRange[] {
+  const raw = `${note || ""} ${time || ""}`;
+  if (!raw.trim()) return [];
+  // 归一化：星期→周、全角括号→半角、破折号→-、分号→;
+  const s = raw.replace(/星期/g, "周").replace(/（/g, "(").replace(/）/g, ")").replace(/[—–]/g, "-").replace(/；/g, ";").replace(/[{}]/g, "(").replace(/」/g, ")");
+  const dayChar = "一二三四五六日天";
+  const dayIdx: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 };
+  const parityOf = (t: string): string => (/单周/.test(t) ? "单周" : /双周/.test(t) ? "双周" : "");
+  // 段级标记：带时间的段内的单双周只管本段；「;单周」独立尾段/全局标记管全部
+  const out: ClockRange[] = [];
+  let globalParity = "";
+  for (const seg of s.split(";")) {
+    const re = /((?:周?[一二三四五六日天][、\/,]?)+)\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/g;
+    let m: RegExpExecArray | null;
+    let segHit = false;
+    while ((m = re.exec(seg)) !== null) {
+      const days = [...m[1]!].filter((ch) => dayChar.includes(ch)).map((ch) => dayIdx[ch]!);
+      const begin = Number(m[2]) * 60 + Number(m[3]);
+      const end = Number(m[4]) * 60 + Number(m[5]);
+      // 周段：时间后紧邻的 (N-M周)
+      const after = seg.slice(m.index + m[0].length, m.index + m[0].length + 12);
+      const wk = /\((\d+-\d+周?)\)/.exec(after)?.[1] ?? "";
+      const parity = parityOf(seg.slice(m.index));
+      if (!parity && !segHit) { /* 段内无标记，稍后回落课级 */ }
+      for (const day of days) {
+        if (day >= 1 && end > begin) {
+          const bits = [parity, wk].filter(Boolean);
+          out.push({ day, begin, end, tag: bits.join("·") });
+          segHit = true;
+        }
+      }
+    }
+    if (!segHit) {
+      const p = parityOf(seg);
+      if (p) globalParity = p; // 「;单周」独立尾段 → 管全部段
+    }
+  }
+  if (globalParity) for (const r of out) if (!r.tag.includes("周") || /\d+-\d+/.test(r.tag)) r.tag = [globalParity, ...r.tag.split("·").filter((t) => !/^(单周|双周)$/.test(t))].filter(Boolean).join("·");
+  return out;
+}
+
 /* ── §4.4 课型与志愿名额 ────────────────────────────────────── */
 export const typeCodeToFlag = (tc: string): XkFlag =>
   tc === "006" ? "bx" : tc === "008" ? "xx" : tc === "007" ? "rx" : tc === "ty" ? "ty" : "bx";
@@ -81,20 +132,34 @@ function probResult(rem: number, applicants: number): ProbResult {
 
 /** calcProb：体育独立级联；必/限/任全局级联（bx→xx→rx 依次扣满三志愿，rx 的 priority 为第 0 志愿） */
 export function calcProb(
-  cap: number, vol: VolStrings | undefined, flag: XkFlag, zy: number,
+  cap: number, vol: VolStrings | undefined, flag: XkFlag, zy: number, currentZy?: number,
 ): ProbResult {
-  if (!vol) return { prob: -1, label: i18n("lib.xklogic.ab9ba6d10394"), percentLabel: "", ratioLabel: "", color: P_GRAY, bg: probBg(P_GRAY) };
+  const unknown = { prob: -1, label: i18n("lib.xklogic.ab9ba6d10394"), percentLabel: "", ratioLabel: "", color: P_GRAY, bg: probBg(P_GRAY) };
+  if (!vol || (zy === 0 && flag !== "rx")) return unknown;
+  const adjusted = (source: string, track: XkFlag) => {
+    const votes = parseVolStr(source);
+    if (!votes || currentZy === undefined || track !== flag) return votes;
+    const count = (source.trim().replace(/^\(\d+\)/, "").match(/\d+/g) ?? []).length;
+    if (zy > 0 && zy < 4 - Math.min(3, count)) return null;
+    if (currentZy !== zy && (currentZy === 0 ? track === "rx" : [1, 2, 3].includes(currentZy))) {
+      if (currentZy === 0) votes.prefix = Math.max(0, votes.prefix - 1);
+      else votes.counts[currentZy - 1] = Math.max(0, (votes.counts[currentZy - 1] ?? 0) - 1);
+      if (zy === 0) votes.prefix++;
+      else votes.counts[zy - 1] = (votes.counts[zy - 1] ?? 0) + 1;
+    }
+    return votes;
+  };
   // vol 行存在但容量 0：墓碑行已在解析层过滤，走到这里=超载真信号，照算不放无数据
   if (flag === "ty") {
-    const arr = parseVolStr(vol.volSports || "");
-    if (!arr || arr.counts.length < 3) return { prob: -1, label: i18n("lib.xklogic.ab9ba6d10394"), percentLabel: "", ratioLabel: "", color: P_GRAY, bg: probBg(P_GRAY) };
+    const arr = adjusted(vol.volSports || "", "ty");
+    if (!arr || arr.counts.length < 3) return unknown;
     let rem = cap;
     for (let i = 0; i < zy - 1; i++) rem -= arr.counts[i] ?? 0;
     return probResult(rem, arr.counts[zy - 1] ?? 0);
   }
-  const req = parseVolStr(vol.volRequired || "");
-  const ele = parseVolStr(vol.volElective || "");
-  const opt = parseVolStr(vol.volOptional || "");
+  const req = adjusted(vol.volRequired || "", "bx");
+  const ele = adjusted(vol.volElective || "", "xx");
+  const opt = adjusted(vol.volOptional || "", "rx");
   let rem = cap;
   const deductFull = (arr: ReturnType<typeof parseVolStr> | null): void => {
     if (!arr) return;
@@ -107,11 +172,12 @@ export function calcProb(
   };
   // 路过段全扣；rx 查询先扣 priority（第 0 志愿）再扣 zy-1 档
   if (flag !== "bx") deductFull(req);
-  else { deductTo(req, zy, false); return probResult(rem, req?.counts[zy - 1] ?? 0); }
+  else { deductTo(req, zy, false); return req ? probResult(rem, req.counts[zy - 1] ?? 0) : unknown; }
   if (flag !== "xx") deductFull(ele);
-  else { deductTo(ele, zy, false); return probResult(rem, ele?.counts[zy - 1] ?? 0); }
+  else { deductTo(ele, zy, false); return ele ? probResult(rem, ele.counts[zy - 1] ?? 0) : unknown; }
+  if (zy === 0) return opt?.prefix ? probResult(rem, opt.prefix) : unknown;
   deductTo(opt, zy, true);
-  return probResult(rem, opt?.counts[zy - 1] ?? 0);
+  return opt ? probResult(rem, opt.counts[zy - 1] ?? 0) : unknown;
 }
 
 /** 三行概率网格（NextTHUxk 2.0 fullProbGrid 回移，显示侧全开——用户十六报拍板）：
@@ -311,7 +377,7 @@ export function buildRows(
     const c0 = borrowCat(s.code, s.seq, s.teacher); // 同课号不同班：借目录元数据（时间等）——先精确同班
     rows.push({
       key, c: { department: c0?.department ?? "", code: s.code, seq: s.seq || "0", name: s.name || c0?.name || "", credits: s.credits || c0?.credits || 0, teacher: goodT(s.teacher) || goodT(c0?.teacher) || "", teacherId: c0?.teacherId ?? "", capacity: c0?.capacity ?? 0, remaining: c0?.remaining ?? 0, gradCapacity: c0?.gradCapacity ?? 0, gradRemaining: c0?.gradRemaining ?? 0, time: s.time && parseTimeSlots(s.time).length ? s.time : c0?.time || s.time || "", note: c0?.note ?? "", feature: c0?.feature ?? "", grade: c0?.grade ?? "", tongshiGroup: c0?.tongshiGroup ?? "", attr: c0?.attr ?? "" },
-      selected: true, isCandidate: false, available: false,
+      selected: true, isCandidate: false, available: false, sel: s,
       flag: typeCodeToFlag(s.typeCode), zy: s.zy, time: s.time && parseTimeSlots(s.time).length ? s.time : c0?.time || s.time || "", name: s.name || c0?.name || "", teacher: goodT(s.teacher) || goodT(c0?.teacher) || "", credits: s.credits || c0?.credits || 0,
       tongshiGroup: c0?.tongshiGroup ?? "", feature: c0?.feature ?? "", grade: c0?.grade ?? "", teacherId: c0?.teacherId ?? "", note: c0?.note ?? "",
     });
@@ -367,14 +433,40 @@ export function applyKnote(rows: XkRow[], kn: XkKnote): XkRow[] {
 }
 
 /* ── §3.2 冲突 ─────────────────────────────────────────────── */
-export interface SlotItem { name: string; code: string; seq: string; manual?: boolean }
-export function buildSlotIndex(items: Array<SlotItem & { time: string }>, out: Map<string, SlotItem[]>): void {
-  for (const it of items) {
-    for (const { day, slot } of parseTimeSlots(it.time)) {
-      const k = `${day}|${slot}`;
-      const arr = out.get(k) ?? [];
-      arr.push({ name: it.name, code: it.code, seq: it.seq, manual: it.manual });
-      out.set(k, arr);
+export interface SlotItem {
+  name: string;
+  code: string;
+  seq: string;
+  manual?: boolean;
+  note?: string;
+  day?: number;
+  begin?: string;
+  end?: string;
+}
+const clockMinutes = (time: string) => {
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours! * 60 + minutes!;
+};
+function slotRanges(item: { time: string; note?: string; day?: number; begin?: string; end?: string }): ClockRange[] {
+  if (item.day && item.begin && item.end) {
+    const begin = clockMinutes(item.begin);
+    const end = clockMinutes(item.end);
+    if (begin < end) return [{ day: item.day, begin, end, tag: "" }];
+  }
+  const slots = parseTimeSlots(item.time);
+  if (!slots.length) return clockRangesOf(item.note ?? "", item.time);
+  return slots.map(({ day, slot }) => {
+    const [begin, end] = XK_SLOT_RANGE[slot - 1]!;
+    return { day, begin, end, tag: "" };
+  });
+}
+export type SlotIndex = Map<number, Array<Pick<SlotItem, "name" | "code" | "seq"> & ClockRange>>;
+export function buildSlotIndex(items: Array<SlotItem & { time: string }>, out: SlotIndex): void {
+  for (const item of items) {
+    for (const range of slotRanges(item)) {
+      const day = out.get(range.day) ?? [];
+      day.push({ ...item, ...range });
+      out.set(range.day, day);
     }
   }
 }
@@ -395,14 +487,18 @@ export function detectConflicts(items: Array<SlotItem & { time: string }>): Conf
 }
 /** findPreviewConflicts：与当前预览集合比对（跳过同 code+seq；按 课名|天|槽 去重） */
 export function findPreviewConflicts(
-  course: { code: string; seq: string; time: string; name: string }, previewIndex: Map<string, SlotItem[]>,
+  course: { code: string; seq: string; time: string; name: string; note?: string }, previewIndex: SlotIndex,
 ): Conflict[] {
   const out: Conflict[] = [];
   const seen = new Set<string>();
-  for (const { day, slot } of parseTimeSlots(course.time)) {
-    for (const it of previewIndex.get(`${day}|${slot}`) ?? []) {
-      if (it.code === course.code && it.seq === course.seq) continue;
-      const dk = `${it.name}|${day}|${slot}`;
+  for (const { day, begin, end } of slotRanges(course)) {
+    for (const it of previewIndex.get(day) ?? []) {
+      if (it.code === course.code && normSeq(it.seq) === normSeq(course.seq)) continue;
+      const overlapStart = Math.max(begin, it.begin);
+      const overlapEnd = Math.min(end, it.end);
+      if (overlapStart >= overlapEnd) continue;
+      const slot = XK_SLOT_RANGE.findIndex(([start, finish]) => start < overlapEnd && overlapStart < finish) + 1;
+      const dk = `${it.code}|${normSeq(it.seq)}|${day}|${slot}`;
       if (seen.has(dk)) continue;
       seen.add(dk);
       out.push({ day, slot, a: course.name, b: it.name });
@@ -413,13 +509,14 @@ export function findPreviewConflicts(
 
 /* ── canAdjustZy（§4.4）────────────────────────────────────── */
 export function canAdjustZy(rows: XkRow[], code: string, seq: string, targetZy: number): boolean {
-  const me = rows.find((r) => r.c.code === code && r.c.seq === seq);
-  if (!me) return true;
-  const zt = zyTypeOf(me);
+  const key = (r: XkRow) => r.c.code === code && normSeq(r.c.seq) === normSeq(seq);
+  const me = rows.find(key);
+  if (!me?.selected || me.sel?.priorityVolunteer || ![1, 2, 3].includes(me.zy) || ![1, 2, 3].includes(targetZy) || me.zy === targetZy) return false;
+  const zt = me.flag;
   const limit = ZY_LIMITS[zt][targetZy - 1]?.[1] ?? 0;
   if (!Number.isFinite(limit)) return true;
   const count = rows.filter(
-    (r) => r.selected && !(r.c.code === code && r.c.seq === seq) && zyTypeOf(r) === zt && r.zy === targetZy,
+    (r) => r.selected && !r.sel?.priorityVolunteer && !key(r) && r.flag === zt && r.zy === targetZy,
   ).length;
   return count < limit;
 }
@@ -432,14 +529,15 @@ export function planXkDraft<T extends Pick<XkSelectedRow, "code" | "seq" | "zy">
   const draftByKey = new Map(draft.map(course => [key(course), course]));
   const selectedByKey = new Map(selected.map(course => [key(course), course]));
   const queued = new Set(candidates.map(key));
-  const toDrop = selected.filter(course => !draftByKey.has(key(course)));
+  const toDrop = selected.filter(course => !course.withdrawLocked && !draftByKey.has(key(course)));
+  const toDropQueue = candidates.filter(course => !draftByKey.has(key(course)) && !selectedByKey.has(key(course)));
   const toAdd: T[] = [];
   const adjustments: Array<{ course: XkSelectedRow; to: number }> = [];
   for (const [id, item] of draftByKey) {
     const course = selectedByKey.get(id);
     if (course) {
-      const target = Number(item.zy);
-      if ([1, 2, 3].includes(course.zy) && [1, 2, 3].includes(target) && course.zy !== target) {
+      const target = Number(item.zy) || 3;
+      if (!course.priorityVolunteer && [1, 2, 3].includes(course.zy) && [1, 2, 3].includes(target) && course.zy !== target) {
         adjustments.push({ course, to: target });
       }
     } else if (!queued.has(id)) {
@@ -448,7 +546,7 @@ export function planXkDraft<T extends Pick<XkSelectedRow, "code" | "seq" | "zy">
   }
   // 降志愿先释放名额，同一门课无需退选重选。
   adjustments.sort((a, b) => b.to - a.to);
-  return { toAdd, toDrop, adjustments, kept: draftByKey.size - toAdd.length - adjustments.length };
+  return { toAdd, toDrop, toDropQueue, adjustments, kept: draftByKey.size - toAdd.length - adjustments.length + selected.filter(course => course.withdrawLocked && !draftByKey.has(key(course))).length };
 }
 
 /* ── 培养方案覆盖检查（render.js checkPlanCoverage 移植）────── */

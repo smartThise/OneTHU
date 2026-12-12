@@ -160,7 +160,7 @@ function VaultButton(): ReactNode {
       const tokens = getComputedStyle(document.documentElement);
       const gap = parseFloat(tokens.getPropertyValue("--og-space-2"));
       let topLimit = bounds.top, bottom = bounds.bottom;
-      for (const obstacle of visibleVaultObstacles(".explorer-topbar, .ex-bbar, .onego-bookmarks, .oneshot")) {
+      for (const obstacle of visibleVaultObstacles(".explorer-topbar, .ex-bbar, .mac-toolbar, .onego-bookmarks, .oneshot")) {
         // Full-width navigation reserves its vertical band. Local tools are avoided by the handle.
         if (obstacle.right - obstacle.left < (bounds.right - bounds.left) * .5) continue;
         if (obstacle.top <= bounds.top + (bounds.bottom - bounds.top) * .35) topLimit = Math.max(topLimit, obstacle.bottom + gap);

@@ -137,7 +137,8 @@ export const NAV_REGISTRY: NavEntry[] = [
   { id: "thubook", name: "THUBook", category: "行政", visibility: "group", page: "thubook", keywords: ["手册", "清华手册"] },
   { id: "otherinfo", get name() { return i18n("state.navigation.4ebe692f5dbb"); }, category: "行政", visibility: "buried", page: "otherinfo", keywords: ["门户", "应用", "目录"] },
 
-  /* —— 高级能力（标准模式不可见，功能完整保留） —— */
+  /* —— 高级能力（完整模式专属；简洁模式由 compactPageAllowed 过滤） —— */
+  { id: "gateway", get name() { return i18n("gateway.navLabel"); }, category: "行政", visibility: "group", page: "gateway", keywords: ["网关", "校园网关", "超级代理", "校园代理", "系统代理", "代理", "gateway", "proxy", "pac", "微信续接", "清小搭", "行在清华"], get note() { return i18n("gateway.navNote"); } },
   { id: "plugins", get name() { return i18n("state.navigation.4aa7af5b95ec"); }, category: "行政", visibility: "group", page: "plugins", keywords: ["插件", "扩展", "市场"], get note() { return i18n("state.navigation.1bba779cd16c"); } },
   { id: "trace-dev", get name() { return i18n("state.navigation.934dc85b3ca3"); }, category: "行政", visibility: "advanced", page: "settings", keywords: ["开发", "调试"], get note() { return i18n("state.navigation.337f19124f1e"); } },
 ];

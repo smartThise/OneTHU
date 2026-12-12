@@ -1,6 +1,6 @@
-/* OneGUI · 按钮族：全站唯一的可点矩形（Btn / IconBtn / FAB） */
+/* OneGUI · 按钮族：全站唯一的可点矩形（Btn / IconBtn / Fab / BtnGroup） */
 import type { ReactNode } from "react";
-import { cx, one, scopeProps, type OGEmphasis, type OGSize, type OGTone, type OneBase } from "./kit.js";
+import { baseDomProps, cx, one, scopeProps, type OGEmphasis, type OGSize, type OGTone, type OneBase } from "./kit.js";
 
 export interface BtnProps extends OneBase {
   variant?: OGEmphasis;
@@ -42,6 +42,7 @@ export interface BtnProps extends OneBase {
   /** 状态语义（可访问性）：下拉/展开/按下三态与 role 都透传 */
   role?: string;
   "aria-label"?: string;
+  "aria-busy"?: boolean;
   "aria-pressed"?: boolean;
   "aria-expanded"?: boolean;
   "aria-haspopup"?: "menu" | "dialog" | "listbox" | "true" | "false";
@@ -89,10 +90,10 @@ export interface IconBtnProps extends Omit<BtnProps, "icon" | "iconRight" | "blo
   round?: boolean;
 }
 
-/** 方形/圆形图标按钮：与 Btn 同一套色料、状态层、焦点环 */
+/** 方形/圆形图标按钮：与 Btn 同一套色料、状态层、焦点环（不再重复输出冗余 variant/tone 类） */
 export function IconBtn({ label, icon, round, className, size = "md", ...rest }: IconBtnProps): ReactNode {
   const cls = cx(
-    one("iconbtn").size(size).tone(rest.tone ?? "default").variant(rest.variant ?? "ghost").toString(),
+    one("iconbtn").size(size).toString(),
     round ? "og-iconbtn--round" : "",
     className,
   );
@@ -110,15 +111,13 @@ export function Fab({ className, ...rest }: FabProps): ReactNode {
   return <IconBtn {...rest} round className={cx("og-btn--fab", className)} variant={rest.variant ?? "tonal"} />;
 }
 
-export interface BtnGroupProps {
+export interface BtnGroupProps extends Pick<OneBase, "id" | "scope" | "className" | "aria-label" | "data-testid"> {
   children: ReactNode;
-  scope?: string;
-  className?: string;
 }
 
-export function BtnGroup({ children, scope, className }: BtnGroupProps): ReactNode {
+export function BtnGroup({ children, className, ...base }: BtnGroupProps): ReactNode {
   return (
-    <div {...scopeProps(scope)} className={cx("og-btngroup", className)} role="group">
+    <div {...baseDomProps(base)} className={cx("og-btngroup", className)} role="group">
       {children}
     </div>
   );

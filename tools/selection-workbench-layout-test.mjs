@@ -20,7 +20,7 @@ assert.equal(instances.get('StageSection'),1,'Staged operations must have one mo
 assert(!source.includes('100vh - 150px'),'Course panes must use the measured shell height');
 assert.match(source,/data-mobile-panel=\{mTab\}/);
 assert.match(source,/className="xk-page-jump-group"/,'Jump field and GO stay grouped when pagination wraps');
-assert.match(sheet,/\.xk-pagination \.xk-page-jump\s*\{[^}]*width:\s*72px;/,'Page jump field must remain compact');
+assert.match(sheet,/\.xk-pagination \.xk-page-jump\s*\{[^}]*width:\s*(?:72px|var\(--og-selection-jump-w\));/,'Page jump field must remain compact');
 assert.match(source,/<details className="xk-notice">/,'The full notice must start collapsed');
 assert.match(source,/<div className="xk-filter-details" hidden=\{!filtersOpen\}>/,'Advanced filters must start collapsed');
 assert(!source.includes('<details className="xk-course-details">'),'Course information must remain directly visible');
@@ -29,9 +29,11 @@ assert.match(sheet,/\.xk-right > \.og-card\s*\{\s*flex:\s*none;/,'Management car
 assert(!sheet.includes('100dvh')&&!sheet.includes('overflow: hidden auto'),'The whole page must retain one natural vertical scroll');
 assert.match(sheet,/is-phone \.xk-two-col\[data-mobile-panel="manage"\]/,'Landscape phones retain mobile navigation');
 assert.match(sheet,/data-mobile-panel="manage"[^}]*display:\s*none !important;/s);
-for(const property of ['reviewsF','sortBy','tongshi','feature','grade','bksrem','yjsrem','xknote','conflictF','credits','day','period']) {
+for(const property of ['reviewsF','sortBy','tongshi','feature','grade','bksrem','yjsrem','xknote','conflictF','credits','period']) {
   assert(source.includes('value={'+property+'}'),'Filter must remain reachable: '+property);
 }
+assert.match(source,/selected=\{weekdays\.includes\(day\)\}/,'Individual weekdays must remain selectable');
+assert.match(source,/setExcludeDays/,'Weekday exclusion must remain available');
 const seed=JSON.parse(await readFile(new URL('../docs/i18n/static-label-seed.json',import.meta.url),'utf8'));
 for(const key of ['noticeTitle','moreFilters','draftActions']) {
   const messages=seed.messages['pages.zhjwxk.courses.'+key];

@@ -123,14 +123,41 @@
   --og-chip-blur: none;
   --og-blur-1: 0px;
   --og-saturate: 100%;
+
+  /* macOS Next-Gen Liquid Shell semantic tokens (Light) */
+  --og-mac-stage: var(--og-ref-mac-light-stage);
+  --og-mac-sidebar-bg: var(--og-ref-mac-light-sidebar-bg);
+  --og-mac-sidebar-native: var(--og-ref-mac-light-sidebar-native);
+  --og-mac-sheet-bg: var(--og-ref-mac-light-sheet-bg);
+  --og-mac-settings-rail: var(--og-ref-mac-light-settings-rail);
+  --og-mac-settings-pane: var(--og-ref-mac-light-settings-pane);
+  --og-mac-pill-bg: var(--og-ref-mac-light-pill-bg);
+  --og-mac-pill-hover: var(--og-ref-mac-light-pill-hover);
+  --og-mac-card-bg: var(--og-ref-mac-light-card);
+  --og-mac-rim-top: var(--og-ref-mac-light-rim-top);
+  --og-mac-rim-edge: var(--og-ref-mac-light-rim-edge);
+  --og-mac-rim-stroke: var(--og-ref-mac-light-rim-stroke);
+  --og-mac-item-active: var(--og-ref-mac-light-item-active);
+  --og-mac-item-hover: var(--og-ref-mac-light-item-hover);
+  --og-mac-shadow-sidebar: var(--og-ref-mac-light-shadow-sidebar);
+  --og-mac-shadow-pill: var(--og-ref-mac-light-shadow-pill);
+  --og-mac-shadow-item: var(--og-ref-mac-light-shadow-item);
+  --og-mac-shadow-card: var(--og-ref-mac-light-shadow-card);
+  --og-mac-edge-fade: var(--og-ref-mac-light-edge-fade);
+  --og-mac-specular: var(--og-ref-mac-light-specular);
+  --og-mac-track: var(--og-ref-mac-light-track);
+  --og-mac-thumb: var(--og-ref-mac-light-thumb);
+  --og-mac-field: var(--og-ref-mac-light-field);
+  --og-mac-switch-off: var(--og-ref-mac-light-switch-off);
+  --og-mac-knob: var(--og-ref-mac-knob-white);
+  --og-mac-knob-shadow: var(--og-ref-mac-knob-shadow);
+  --og-mac-inset-shadow: var(--og-ref-mac-light-inset-shadow);
+  --og-mac-scrollbar: var(--og-ref-mac-light-scrollbar);
+  --og-mac-scrim: var(--og-ref-mac-light-scrim);
   color-scheme: light;
 }
 
 [data-og-scheme="dark"] {
-  --og-segment-track: var(--og-surface-4);
-  --og-segment-line: var(--og-line-2);
-  --og-segment-active: var(--og-action);
-  --og-segment-active-ink: var(--og-action-on);
   --og-surface-0: var(--og-ref-neutral-950);
   --og-surface-1: var(--og-ref-neutral-900);
   --og-surface-2: var(--og-ref-dark-surface-2);
@@ -186,5 +213,36 @@
   --og-elev-2: var(--og-ref-dark-elev-2);
   --og-elev-3: var(--og-ref-dark-elev-3);
   --og-elev-menu: var(--og-ref-dark-elev-menu);
+
+  /* macOS Next-Gen Liquid Shell semantic tokens (Dark) */
+  --og-mac-stage: var(--og-ref-mac-dark-stage);
+  --og-mac-sidebar-bg: var(--og-ref-mac-dark-sidebar-bg);
+  --og-mac-sidebar-native: var(--og-ref-mac-dark-sidebar-native);
+  --og-mac-sheet-bg: var(--og-ref-mac-dark-sheet-bg);
+  --og-mac-settings-rail: var(--og-ref-mac-dark-settings-rail);
+  --og-mac-settings-pane: var(--og-ref-mac-dark-settings-pane);
+  --og-mac-pill-bg: var(--og-ref-mac-dark-pill-bg);
+  --og-mac-pill-hover: var(--og-ref-mac-dark-pill-hover);
+  --og-mac-card-bg: var(--og-ref-mac-dark-card);
+  --og-mac-rim-top: var(--og-ref-mac-dark-rim-top);
+  --og-mac-rim-edge: var(--og-ref-mac-dark-rim-edge);
+  --og-mac-rim-stroke: var(--og-ref-mac-dark-rim-stroke);
+  --og-mac-item-active: var(--og-ref-mac-dark-item-active);
+  --og-mac-item-hover: var(--og-ref-mac-dark-item-hover);
+  --og-mac-shadow-sidebar: var(--og-ref-mac-dark-shadow-sidebar);
+  --og-mac-shadow-pill: var(--og-ref-mac-dark-shadow-pill);
+  --og-mac-shadow-item: var(--og-ref-mac-dark-shadow-item);
+  --og-mac-shadow-card: var(--og-ref-mac-dark-shadow-card);
+  --og-mac-edge-fade: var(--og-ref-mac-dark-edge-fade);
+  --og-mac-specular: var(--og-ref-mac-dark-specular);
+  --og-mac-track: var(--og-ref-mac-dark-track);
+  --og-mac-thumb: var(--og-ref-mac-dark-thumb);
+  --og-mac-field: var(--og-ref-mac-dark-field);
+  --og-mac-switch-off: var(--og-ref-mac-dark-switch-off);
+  --og-mac-knob: var(--og-ref-mac-knob-white);
+  --og-mac-knob-shadow: var(--og-ref-mac-knob-shadow);
+  --og-mac-inset-shadow: var(--og-ref-mac-dark-inset-shadow);
+  --og-mac-scrollbar: var(--og-ref-mac-dark-scrollbar);
+  --og-mac-scrim: var(--og-ref-mac-dark-scrim);
   color-scheme: dark;
 }

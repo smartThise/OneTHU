@@ -20,7 +20,7 @@ import {
   type SessionData,
   type TwoFactorMethod,
 } from "@onethu/core";
-import { universalFetch, nativeFetch, nativeSeedCookies, nativeCookieClear, isTauri, setHopCookieProvider, setHopLogger, setHopUrlWrapper } from "./transport.js";
+import { universalFetch, nativeFetch, nativeSeedCookies, nativeCookieClear, nativeSessionEpoch, assertNativeSessionEpoch, isTauri, setHopCookieProvider, setHopLogger, setHopUrlWrapper } from "./transport.js";
 import { loginCooldownLeftMs } from "./loginGate.js";
 import { setWebvpnLog, setZhjwxkDebug, setZhjwxkReloginHook } from "@onethu/core";
 import { redactNetworkLog } from "./networkLog.js";
@@ -243,29 +243,7 @@ learnHttp.nativeSeedHook = (url, pair, path = "/", epoch) => {
 };
 // 脱敏版（demo 分支）在取数出口统一过一遍：姓名 / 学号 / 成绩在离开客户端时就被替换
 export const learn = withPrivacy(new LearnClient(learnHttp), "learn");
-// learn 静默重登的账密供应（路径二兜底）：login() 后内存中即有（pendingSecret），
-// 设备指纹信任链随 session——不需要再碰 infoLib 的凭据箱。
-learn.credentialProvider = () => {
-  if (!pendingSecret) return null;
-  return {
-    username: pendingSecret.username,
-    password: pendingSecret.password,
-    fingerprint: session.fingerprint,
-    finger3: session.finger3,
-  };
-};
-// learn 会话的宿主侧重建：#42 复核 —— 主会话活着、学习会话死了时，学习客户端
-// 自己静默重建缺这条路（lib 探活 + id-漫游）。以前它只存在于登录后与数据层恢复环
-// 里，于是「别的数据都在出，只有详情/通知/作业说会话已失效」没有任何自愈入口。
-learn.reloginHook = async () => {
-  try {
-    const { libEnsureSession, libRoamLearn } = await import("./infoLib.js");
-    if (!(await libEnsureSession())) return false;
-    return await libRoamLearn().catch(() => false);
-  } catch {
-    return false;
-  }
-};
+learn.reloginHook = recoverLearnSession;
 export const info = withPrivacy(new InfoClient(http), "info");
 
 export const session = new CampusSession({
@@ -499,6 +477,55 @@ async function resumeLearnAfterLogin(): Promise<void> {
     if (generation === resumeGeneration && await libRoamLearn()) ready = await read().catch(() => false);
   }
   await logLine(`LOGIN learn-resume ${ready ? "ok" : "unavailable"}`).catch(() => undefined);
+}
+
+let lastLearnRoamAttempt: { generation: number; username: string; at: number } | null = null;
+
+async function recoverLearnSession(): Promise<string | false> {
+  if (session.state !== "ready" || !session.username || clientLoginRequest) return false;
+  const generation = resumeGeneration;
+  const { username, fingerprint } = session;
+  const { libEnsureSession, libLoginPending, libRoamLearn } = await import("./infoLib.js");
+  const check = () => {
+    if (generation !== resumeGeneration || username !== session.username || fingerprint !== session.fingerprint
+        || session.state !== "ready" || clientLoginRequest || libLoginPending()) {
+      throw Object.assign(new Error("AUTH_SESSION_CHANGED"), { code: "AUTH_SESSION_CHANGED" });
+    }
+  };
+  try {
+    const epoch = await nativeSessionEpoch();
+    const read = async () => {
+      check();
+      const result = await probeLearnSession({
+        fetch: (url, init) => nativeFetch(url, init as Parameters<typeof nativeFetch>[1]),
+        seed: learnHttp.nativeSeedHook,
+        check,
+      });
+      await assertNativeSessionEpoch(epoch);
+      check();
+      learn.lastDebug = result.page;
+      learn.lastCsrfDebug = result.diagnostic;
+      return result.ready && result.csrf ? result.csrf : false;
+    };
+    // Reuse a live SSO session even when Info cannot currently be reached.
+    const reused = await read();
+    if (reused) return reused;
+    if (!await libEnsureSession()) return false;
+    // A full campus renewal may have made the passwordless route usable.
+    const renewed = await read();
+    if (renewed) return renewed;
+    const now = Date.now();
+    if (lastLearnRoamAttempt?.generation === generation && lastLearnRoamAttempt.username === username
+        && now >= lastLearnRoamAttempt.at && now - lastLearnRoamAttempt.at < 20_000) return false;
+    lastLearnRoamAttempt = { generation, username, at: now };
+    if (!await libRoamLearn()) return false;
+    return await read();
+  } catch (error) {
+    const value = (error as { code?: unknown } | null)?.code;
+    const code = typeof value === "string" && /^[A-Z][A-Z0-9_]{1,80}$/.test(value) ? value : "UNAVAILABLE";
+    void logLine("LEARN-RECOVERY " + code).catch(() => undefined);
+    return false;
+  }
 }
 
 export async function verify2FA(type: string, code: string, trust: boolean): Promise<TwoFactorMethod[] | null> {
@@ -1025,7 +1052,6 @@ async function performResumeSession(): Promise<boolean> {
   if (generation !== resumeGeneration) return false;
   if (remembered) {
     session.injectCredentials(remembered.username, remembered.password);
-    // learn 静默重登（路径二）的账密源：首轮 resume 即可用，不必等静默重登
     pendingSecret = { username: remembered.username, password: remembered.password, remember: true };
   }
   // [启动计时] 阶段毫秒分解——数据驱动定位蜗牛环节

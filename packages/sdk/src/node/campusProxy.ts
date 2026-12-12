@@ -1,7 +1,7 @@
 /** Browser-facing adapter over the one live account transport; owns no jar. */
 import { PUBLIC_DIRECT_HOSTS, webvpnWrap, webvpnDecodeUrl } from '@onethu/core';
-import { GatewayError, normalizeAllowedOrigins, parseProxyTarget, sanitizeRequestHeaders, validateMethod, isInfoRouteLanding, isInfoNewsLanding } from '@onethu/gateway/policy';
-import { DEFAULT_UPSTREAM_ORIGINS, GITLAB_ORIGIN, MADMODEL_ORIGIN as MADMODEL, MADMODEL_IDENTITY_URL } from '@onethu/gateway/routes';
+import { GatewayError, normalizeAllowedOrigins, normalizeCustomSiteHost, parseProxyTarget, sanitizeRequestHeaders, validateMethod, isInfoRouteLanding, isInfoNewsLanding, isGitlabOAuthAuthorize } from '@onethu/gateway/policy';
+import { ASSESSMENT_HOME, ASSESSMENT_LIST, ASSESSMENT_ORIGIN, DEFAULT_UPSTREAM_ORIGINS, GITLAB_ORIGIN, MADMODEL_ORIGIN as MADMODEL, MADMODEL_IDENTITY_URL } from '@onethu/gateway/routes';
 import type { NodeSession } from './session.js';
 import { unwrapWebvpnScripts } from './webvpnScripts.js';
 import { assertCampusBrowserTarget } from './campusProxyPolicy.js';
@@ -93,7 +93,7 @@ function streamFrom(reader:ReadableStreamDefaultReader<Uint8Array>, initial:Uint
 
 /** Inspect only a tiny complete bootstrap page; normal pages keep streaming. */
 async function inspectPrefix(response:Response, check:()=>void) {
-  if(!response.body)return {response,bootstrap:''};
+  if(!response.body)return {response,bootstrap:'',smallText:''};
   const reader=response.body.getReader(),chunks:Uint8Array[]=[];
   let count=0,done=false;
   try {
@@ -104,7 +104,17 @@ async function inspectPrefix(response:Response, check:()=>void) {
   const business=/<(?:a|article|button|div|footer|form|iframe|img|input|main|nav|p|section|span|table|ul)\b/i.test(visible)||!!visible.replace(/<[^>]*>/g,'').trim();
   const bootstrap=text.includes('__vpn_hostname_data')&&text.includes('__vpn_app_hostname_data')&&!business&&!/电子身份服务系统|用户登陆超时|casLogin|登录成功|j_acegi/i.test(text)?text:'';
   const body=streamFrom(reader,chunks,check);
-  return {response:new Response(body,{status:response.status,statusText:response.statusText,headers:response.headers}),bootstrap};
+  return {response:new Response(body,{status:response.status,statusText:response.statusText,headers:response.headers}),bootstrap,smallText:text};
+}
+
+function assessmentLoginRedirect(response:Response,physical:string){
+  const location=response.headers.get('location');
+  if(!location||![301,302,303,307,308].includes(response.status))return false;
+  const next=new URL(location,physical);
+  const logical=new URL(next.origin===VPN?(webvpnDecodeUrl(next.href)??next.href):next.href);
+  return logical.hostname===new URL(ASSESSMENT_ORIGIN).hostname&&/^\/jxpg\/f\/loginon(?:;jsessionid=[^/;]+)?$/i.test(logical.pathname)
+    ||['id.tsinghua.edu.cn','idp.tsinghua.edu.cn','oauth.tsinghua.edu.cn'].includes(logical.hostname)
+    ||logical.origin===VPN&&/^\/(?:login(?:\/|$)|$)/.test(logical.pathname);
 }
 
 /** The authenticated Learn document can contain a newer public CSRF nonce than
@@ -178,6 +188,7 @@ function rewriteBytes(body:ReadableStream<Uint8Array>, replacements:Map<string,s
 export function createCampusProxySession(runtime:Runtime, allowedOrigins:readonly string[], upstreamOrigins:Readonly<Record<string,string>>=DEFAULT_UPSTREAM_ORIGINS) {
   const origins=normalizeAllowedOrigins([...allowedOrigins]) as Set<string>;
   const staticOrigins=new Set(origins);
+  const customOrigins=new Set<string>();
   const grants=new Map<string,ServiceGrant>();
   const madmodelGrant:ServiceGrant={url:MADMODEL+'/',origin:MADMODEL,upstreamOrigin:MADMODEL,transport:'direct'};
   if(staticOrigins.has(MADMODEL))grants.set(MADMODEL,madmodelGrant);
@@ -197,7 +208,7 @@ export function createCampusProxySession(runtime:Runtime, allowedOrigins:readonl
   let grantEpoch=runtime.epoch();
   function refreshGrants(){
     if(grantEpoch===runtime.epoch())return;
-    for(const origin of grants.keys())if(!staticOrigins.has(origin))origins.delete(origin);
+    for(const origin of grants.keys())if(!staticOrigins.has(origin)&&!customOrigins.has(origin))origins.delete(origin);
     grants.clear();grantEpoch=runtime.epoch();
     if(staticOrigins.has(MADMODEL))grants.set(MADMODEL,madmodelGrant);
     if(staticOrigins.has(STU_ORIGIN))grants.set(STU_ORIGIN,stuGrant);
@@ -530,7 +541,8 @@ export function createCampusProxySession(runtime:Runtime, allowedOrigins:readonl
   }
   async function recoverService(origin:string,expected:number,signal?:AbortSignal|null){
     const prepare=runtime.ensureCampusService;
-    const code=origin===GITLAB_ORIGIN||origin===INFO?'GATEWAY_IDENTITY_SESSION_REQUIRED':'GATEWAY_AUTH_REQUIRED';
+    const usesIdentityRecovery=[GITLAB_ORIGIN,INFO,ASSESSMENT_ORIGIN].includes(origin);
+    const code=usesIdentityRecovery?'GATEWAY_IDENTITY_SESSION_REQUIRED':'GATEWAY_AUTH_REQUIRED';
     if(!prepare)return fail(code,401);
     const previous=recovering.get(origin);
     if(previous?.epoch===expected){
@@ -538,10 +550,17 @@ export function createCampusProxySession(runtime:Runtime, allowedOrigins:readonl
       if(Date.now()-previous.at<30_000)fail(code,401);
     }
     const state:{epoch:number;at:number;pending?:Promise<void>}={epoch:expected,at:Date.now()};
-    const bounded=origin===INFO?new AbortController():undefined;
+    const bounded=origin===INFO||origin===ASSESSMENT_ORIGIN?new AbortController():undefined;
     const timeout=bounded?setTimeout(()=>bounded.abort(),25_000):undefined;
     const promise=awaitServiceRecovery(prepare(origin,bounded?.signal),bounded?.signal)
-      .then(()=>current(expected)).catch(()=>{if(origin===INFO)current(expected);fail(code,401);});
+      .then(()=>current(expected)).catch(error=>{
+        if(origin===INFO||origin===ASSESSMENT_ORIGIN)current(expected);
+        if(origin===ASSESSMENT_ORIGIN){
+          const serviceReason=(error as {code?:string}).code;
+          throw Object.assign(new GatewayError(code,401),{serviceReason});
+        }
+        fail(code,401);
+      });
     state.pending=promise;recovering.set(origin,state);
     const settled=()=>{if(timeout)clearTimeout(timeout);state.pending=undefined;};
     void promise.then(settled,settled);
@@ -601,6 +620,30 @@ export function createCampusProxySession(runtime:Runtime, allowedOrigins:readonl
     authorizeIndependentBrowserCredential:independentCredential,
     prepareBrowserSite(hostname:string){
       if(hostname===new URL(MADMODEL).hostname)browserPreparation.add(MADMODEL);
+    },
+    syncCustomHosts(hosts:readonly string[]){
+      for(const origin of customOrigins){
+        if(!staticOrigins.has(origin)&&!grants.has(origin))origins.delete(origin);
+      }
+      customOrigins.clear();
+      if(!Array.isArray(hosts))return;
+      for(const raw of hosts.slice(0,128)){
+        let host:string;
+        try{host=normalizeCustomSiteHost(raw);}catch{continue;}
+        for(const proto of ['https:','http:']){
+          const origin=`${proto}//${host}`;
+          customOrigins.add(origin);
+          origins.add(origin);
+        }
+        const logical=`https://${host}`;
+        for(const upstream of [`https://${host}`,`http://${host}`]){
+          const wrapped=webvpnWrap(upstream).replace(/\/$/,'');
+          for(const prefix of [wrapped,wrapped.slice('https:'.length),wrapped.slice(VPN.length)]){
+            replacements.set(prefix,logical);
+            replacements.set(prefix.replaceAll('/','\\/'),logical.replaceAll('/','\\/'));
+          }
+        }
+      }
     },
     async requestIndependent(input:string,init:GatewayRequest={}){
       const headers=new Headers(init.headers);
@@ -793,6 +836,25 @@ export function createCampusProxySession(runtime:Runtime, allowedOrigins:readonl
       if(!fetch)return fail('GATEWAY_SERVICE_UNSUPPORTED',502);
       let response=await fetch(physical,request);check();
       try {
+        const assessment=target.origin===ASSESSMENT_ORIGIN;
+        if(assessment){
+          const needsAssessmentLogin=async()=>{
+            if(assessmentLoginRedirect(response,physical))return true;
+            if(response.status!==200||!/\btext\/html\b/i.test(response.headers.get('content-type')??''))return false;
+            const inspected=await inspectPrefix(response,check);response=inspected.response;
+            return !!inspected.bootstrap||/<title[^>]*>\s*(?:请登录|清华大学WebVPN)\s*<\/title>/i.test(inspected.smallText);
+          };
+          if(await needsAssessmentLogin()){
+            await response.body?.cancel();
+            // Only official top-level entries can renew. In particular the
+            // original questionnaire submission must never be replayed.
+            if(method!=='GET'||init.body!=null||incoming.get('sec-fetch-dest')!=='document'
+              ||![ASSESSMENT_HOME,ASSESSMENT_LIST].includes(target.href))fail('GATEWAY_IDENTITY_SESSION_REQUIRED',401);
+            await recoverService(ASSESSMENT_ORIGIN,expected,init.signal);check();
+            response=await fetch(physical,request);check();
+            if(await needsAssessmentLogin())fail('GATEWAY_IDENTITY_SESSION_REQUIRED',401);
+          }
+        }
         const requiresInfoIdentity=(reply:Response)=>{
           if(target.origin!==INFO||![301,302,303,307,308].includes(reply.status))return false;
           const location=reply.headers.get('location');
@@ -830,7 +892,8 @@ export function createCampusProxySession(runtime:Runtime, allowedOrigins:readonl
           const location=reply.headers.get('location');
           if(!location||![301,302,303,307,308].includes(reply.status))return false;
           const next=new URL(location,physical);
-          return next.origin===GITLAB_ORIGIN&&next.pathname==='/users/sign_in';
+          return next.origin===GITLAB_ORIGIN&&(next.pathname==='/users/sign_in'||next.pathname.startsWith('/users/auth/'))
+            ||['id.tsinghua.edu.cn','oauth.tsinghua.edu.cn'].includes(next.hostname);
         };
         if(gitlab&&gitlabSignIn(response)){
           await response.body?.cancel();
@@ -844,6 +907,21 @@ export function createCampusProxySession(runtime:Runtime, allowedOrigins:readonl
           await recoverService(target.origin,expected);check();
           response=await fetch(physical,request);check();
           if(gitlabSignIn(response))return fail('GATEWAY_IDENTITY_SESSION_REQUIRED',401);
+        }
+        // An already-approved GitLab OAuth authorize request redirects straight
+        // back to the campus app; if the caller omitted Referer, a raw 302 keeps
+        // that missing provenance on the callback. Commit a strict-origin handoff
+        // document on GitLab only when redirecting to the requested allowlisted callback.
+        if(gitlab&&method==='GET'&&init.body==null&&incoming.get('sec-fetch-dest')==='document'
+          &&isGitlabOAuthAuthorize(target,origins)&&[301,302,303].includes(response.status)&&response.headers.has('location')){
+          const destination=new URL(response.headers.get('location')!,physical);
+          const expectedRedirect=new URL(target.searchParams.get('redirect_uri')!);
+          if(destination.protocol==='https:'&&!destination.username&&!destination.password&&!destination.port&&!destination.hash
+            &&destination.origin===expectedRedirect.origin&&destination.pathname===expectedRedirect.pathname
+            &&origins.has(destination.origin)){
+            await response.body?.cancel();
+            return navigationDocument(destination.href,'GitLab');
+          }
         }
         // Canonical HTTP/HTTPS redirects inside WebVPN can map to the same
         // browser URL. Resolve only this GET/HEAD transport change here. A
@@ -903,7 +981,7 @@ export function createCampusProxySession(runtime:Runtime, allowedOrigins:readonl
             response=new Response(null,{status:302,headers:{location:target.origin+serviceHome[target.origin]}});
           }
         }
-        if(physical.startsWith(VPN+'/')&&/\btext\/html\b/i.test(response.headers.get('content-type')??'')&&response.body){
+        if(!assessment&&physical.startsWith(VPN+'/')&&/\btext\/html\b/i.test(response.headers.get('content-type')??'')&&response.body){
           const inspected=await inspectPrefix(response,check);response=inspected.response;
           if(inspected.bootstrap){
             await response.body?.cancel();

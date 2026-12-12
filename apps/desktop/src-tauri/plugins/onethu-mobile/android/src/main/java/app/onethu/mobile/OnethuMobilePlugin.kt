@@ -265,6 +265,68 @@ private const val DARK_INJECT_JS = """
 )
 class OnethuMobilePlugin(private val activity: Activity) : Plugin(activity) {
 
+    /** Android 原生 AGSL 液态玻璃控制器（视图按需挂载） */
+    private val liquidGlass: AndroidLiquidGlassController by lazy {
+        AndroidLiquidGlassController(activity)
+    }
+
+    /** 查询 Android 液态玻璃引擎能力并确保底层 View 已挂载 */
+    @Command
+    fun glassInfo(invoke: Invoke) {
+        liquidGlass.getInfo { agsl, attached ->
+            invoke.resolve(
+                JSObject()
+                    .put("hostOs", "android")
+                    .put("nativeGlass", attached)
+                    .put("liquidGlassApi", agsl)
+                    .put("glassApiVersion", 3)
+                    .put("sdkInt", Build.VERSION.SDK_INT),
+            )
+        }
+    }
+
+    @Command
+    fun glassSetMode(invoke: Invoke) {
+        val args = invoke.parseArgs(GlassModeArgs::class.java)
+        liquidGlass.setChromeMode(args.enabled)
+        invoke.resolve(
+            JSObject()
+                .put("hostOs", "android")
+                .put("nativeGlass", true)
+                .put("liquidGlassApi", liquidGlass.hasAgsl())
+                .put("glassApiVersion", 3),
+        )
+    }
+
+    @Command
+    fun glassSetAppearance(invoke: Invoke) {
+        val args = invoke.parseArgs(GlassAppearanceArgs::class.java)
+        liquidGlass.setAppearance(args.dark)
+        invoke.resolve(JSObject().put("ok", true))
+    }
+
+    @Command
+    fun glassSetStyle(invoke: Invoke) {
+        val args = invoke.parseArgs(GlassStyleArgs::class.java)
+        liquidGlass.setGlassStyle(args.level)
+        invoke.resolve(JSObject().put("ok", true))
+    }
+
+    @Command
+    fun glassSetRects(invoke: Invoke) {
+        val args = invoke.parseArgs(GlassRectsArgs::class.java)
+        liquidGlass.setGlassRects(args.rectsJson)
+        invoke.resolve(JSObject().put("ok", true))
+    }
+
+    @Command
+    fun glassSetWallpaper(invoke: Invoke) {
+        val args = invoke.parseArgs(GlassWallpaperArgs::class.java)
+        liquidGlass.setWallpaper(args.kind, args.value) { ok ->
+            invoke.resolve(JSObject().put("ok", ok))
+        }
+    }
+
     /** Display name only. No Bluetooth permission, serial number or Android ID. */
     @Command
     fun deviceDisplayName(invoke: Invoke) {
@@ -1429,35 +1491,15 @@ class OnethuMobilePlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /**
-     * 系统栏随主题（暗色 = 状态栏/导航栏白图标；edge-to-edge 垫白区涂主题背景色）。
-     *
-     * 为什么需要（2026-09-25 用户实录）：applyContentInsets 把系统栏 inset 垫成
-     * android.R.id.content 的 padding，而该视图背景是窗口默认白底——暗色主题下
-     * 屏幕上下两条仍是白的，非常刺眼。这条命令做两件事：
-     *   ① WindowCompat insets controller 切图标明暗（暗主题用白图标）；
-     *   ② 把 content 背景涂成前端传入的主题背景色（--bg），垫白区消失。
-     * 前端在每次主题应用后调用（state/theme.ts syncSystemBars），非 Android 不存在此命令。
+     * 更新系统栏主题底色。玻璃控制器用同一实际底色绘制 inset 并决定图标反差。
      */
     @Command
     fun setBarTheme(invoke: Invoke) {
         try {
             val args = invoke.parseArgs(SetBarThemeArgs::class.java)
-            val dark = args.dark
-            val colorArg = args.color
             activity.runOnUiThread {
                 try {
-                    val window = activity.window
-                    val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-                    controller.isAppearanceLightStatusBars = !dark
-                    controller.isAppearanceLightNavigationBars = !dark
-                    if (colorArg != null) {
-                        try {
-                            activity.findViewById<android.view.View>(android.R.id.content)
-                                .setBackgroundColor(Color.parseColor(colorArg))
-                        } catch (_: Exception) {
-                            // 颜色解析失败只跳过涂色，图标明暗照常生效
-                        }
-                    }
+                    liquidGlass.setBarThemeOnUi(args.dark, args.color)
                     invoke.resolve(JSObject().put("ok", true))
                 } catch (e: Exception) {
                     invoke.resolve(JSObject().put("ok", false).put("reason", e.message ?: "bartheme-failed"))
@@ -1675,6 +1717,9 @@ class OnethuMobilePlugin(private val activity: Activity) : Plugin(activity) {
                 .put("ok", true)
                 .put("granted", hasNotificationPermission())
                 .put("exact", OnethuNotifyReceiver.canExact(ctx))
+                .put("canPostPromoted", OnethuLiveCapsule.canPostPromotedNotifications(ctx))
+                .put("promotedSupported", Build.VERSION.SDK_INT >= 36)
+                .put("sdkInt", Build.VERSION.SDK_INT)
                 .put("android", true)
         )
     }
@@ -1817,6 +1862,11 @@ class OnethuMobilePlugin(private val activity: Activity) : Plugin(activity) {
         try {
             val args = invoke.parseArgs(NotifyOpenSettingsArgs::class.java)
             val ctx = activity.applicationContext
+            if (args.what == "promoted") {
+                val ok = OnethuLiveCapsule.openPromotedSettings(ctx)
+                invoke.resolve(JSObject().put("ok", ok))
+                return
+            }
             val intent = when (args.what) {
                 "exact-alarm" -> Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
                 "app" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -1835,6 +1885,65 @@ class OnethuMobilePlugin(private val activity: Activity) : Plugin(activity) {
         } catch (e: Exception) {
             invoke.resolve(JSObject().put("ok", false).put("reason", e.message ?: "open-settings-failed"))
         }
+    }
+
+    /** 查询 Android 灵动胶囊（Android 16 实况通知 + 常驻倒计时）权限与运行状态。 */
+    @Command
+    fun notifyCapsuleStatus(invoke: Invoke) {
+        try {
+            val st = OnethuLiveCapsule.statusJson(activity.applicationContext)
+            invoke.resolve(JSObject(st.toString()))
+        } catch (e: Exception) {
+            invoke.resolve(JSObject().put("ok", false).put("reason", e.message ?: "capsule-status-failed"))
+        }
+    }
+
+    /** 同步前端课表/作业 DDL 快照到离线常驻灵动胶囊，立即刷新并排定下一次闹钟节拍。 */
+    @Command
+    fun notifyCapsuleSync(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(NotifyCapsuleSyncArgs::class.java)
+            val st = OnethuLiveCapsule.syncFromJs(activity.applicationContext, args.payload)
+            invoke.resolve(JSObject(st.toString()))
+        } catch (e: Exception) {
+            invoke.resolve(JSObject().put("ok", false).put("reason", e.message ?: "capsule-sync-failed"))
+        }
+    }
+
+    /** 设置页「测试灵动胶囊」：先补通知授权，再发 15 秒实况胶囊并回报精确诊断。 */
+    @Command
+    fun notifyCapsuleTest(invoke: Invoke) {
+        if (!hasNotificationPermission()) {
+            requestPermissionForAliases(arrayOf("notifications"), invoke, "notifyCapsuleTestCallback")
+            return
+        }
+        doNotifyCapsuleTest(invoke)
+    }
+
+    @PermissionCallback
+    fun notifyCapsuleTestCallback(invoke: Invoke) {
+        doNotifyCapsuleTest(invoke)
+    }
+
+    private fun doNotifyCapsuleTest(invoke: Invoke) {
+        val ctx = activity.applicationContext
+        val (ok, detail) = OnethuLiveCapsule.postTestCapsule(ctx)
+        invoke.resolve(
+            JSObject()
+                .put("ok", ok)
+                .put("detail", detail)
+                .put("granted", hasNotificationPermission())
+                .put("canPostPromoted", OnethuLiveCapsule.canPostPromotedNotifications(ctx))
+                .put("promotedSupported", Build.VERSION.SDK_INT >= 36)
+                .put("sdkInt", Build.VERSION.SDK_INT)
+        )
+    }
+
+    /** 一键跳转到 Android 16 系统实况通知授权页（低版本回落应用通知设置页）。 */
+    @Command
+    fun notifyCapsuleOpenSettings(invoke: Invoke) {
+        val ok = OnethuLiveCapsule.openPromotedSettings(activity.applicationContext)
+        invoke.resolve(JSObject().put("ok", ok))
     }
 
     @Command
@@ -2053,4 +2162,35 @@ class OnethuMobilePlugin(private val activity: Activity) : Plugin(activity) {
 @InvokeArg
 class NfcShareArgs {
     var text: String = ""
+}
+
+@InvokeArg
+class GlassModeArgs {
+    var enabled: Boolean = true
+}
+
+@InvokeArg
+class GlassAppearanceArgs {
+    var dark: Boolean = false
+}
+
+@InvokeArg
+class GlassStyleArgs {
+    var level: String = "balanced"
+}
+
+@InvokeArg
+class GlassRectsArgs {
+    var rectsJson: String = "[]"
+}
+
+@InvokeArg
+class GlassWallpaperArgs {
+    var kind: String = "none"
+    var value: String = ""
+}
+
+@InvokeArg
+class NotifyCapsuleSyncArgs {
+    var payload: String = "{}"
 }

@@ -17,6 +17,11 @@ export function validateEndpointHints(value){
   if(value.bypassHosts!==undefined&&(!Array.isArray(value.bypassHosts)||value.bypassHosts.length>256||
     value.bypassHosts.some(host=>typeof host!=='string'||host.length>253||!host.includes('.')||
       !host.split('.').every(label=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)))))fail();
+  if(value.customHosts!==undefined&&(!Array.isArray(value.customHosts)||value.customHosts.length>128||
+    value.customHosts.some(host=>typeof host!=='string'||host.length>253||!host.includes('.')||
+      host==='localhost'||host.endsWith('.localhost')||
+      !host.split('.').every(label=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)))))fail();
+  if(value.bannerMode!==undefined&&!['first','always','off'].includes(value.bannerMode))fail();
   for(const [name,hint]of Object.entries(value.services)){if(!name||name.length>256||/[\x00-\x1f\x7f]/.test(name))fail();validate(hint);}
   return value;
 }

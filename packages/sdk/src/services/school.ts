@@ -1,4 +1,4 @@
-import { VenueClient, getCourseXSemesters, searchCourseXPublic, getCourseXDetailPublic } from '@onethu/core';
+import { VenueClient, XiaodaClient, XiaodaAuthRequiredError, getCourseXSemesters, searchCourseXPublic, getCourseXDetailPublic } from '@onethu/core';
 import catalog from '../catalog.json';
 import type { NodeSession } from '../node/session.js';
 import type { ServiceOperation, OperationContext } from './types.js';
@@ -28,7 +28,7 @@ export function createSchoolServices(runtime: NodeSession): ServiceOperation[] {
   bind('card', info, {info:'getCardInfo',transactions:'getCardTransactions'}, 'card:read');
   bind('dorm', info, {eleRemainder:'getEleRemainder',elePayRecord:'getElePayRecord'}, 'dorm:read');
   bind('network', info, {balance:'getNetworkBalance',devices:'getOnlineDevices',deviceCount:'getNetworkDeviceCount',accountInfo:'getNetworkAccountInfo'}, 'network:read');
-  bind('learn', learn, {semesters:'getSemesterIdList',bbsBoards:'getBbsBoards',bbsThread:'getBbsThread',bbsPosts:'getBbsThreadPosts'}, 'learn:read');
+  bind('learn', learn, {semesters:'getSemesterIdList',groups:'getCourseGroups',bbsBoards:'getBbsBoards',bbsThread:'getBbsThread',bbsPosts:'getBbsThreadPosts'}, 'learn:read');
   add('learn.bbsThreads','learn:read', ([course, options = {}]) => learn.getBbsThreads(course, {bqid:'',kind:'yb',start:0,length:30,...options}));
   add('learn.reply','learn:write', ([course,thread,content],ctx) => learn.postBbsReply(course,thread,content,undefined,undefined,ctx.beforeWrite));
   add('learn.post','learn:write', ([course,bqid,title,html],ctx) => learn.postBbsThread(course,{bqid,title,html},ctx.beforeWrite));
@@ -92,5 +92,96 @@ export function createSchoolServices(runtime: NodeSession): ServiceOperation[] {
   add('gitlab.deleteComment','gitlab:write', ([kind,id,iid,discussion,note],ctx) => helper.deleteGitDiscussionNote(kind,id,iid,discussion,note,ctx.beforeWrite));
   add('gitlab.resolveDiscussion','gitlab:write', ([kind,id,iid,discussion,resolved],ctx) => helper.resolveGitDiscussion(kind,id,iid,discussion,resolved,ctx.beforeWrite));
   add('gitlab.assignees','gitlab:write', ([kind,id,iid,users],ctx) => helper.assignGitTo(kind,id,iid,users,ctx.beforeWrite));
+
+  /* 清小搭（xiaoda.tsinghua.edu.cn）：与桌面端共用 @onethu/core XiaodaClient，token 仅驻留守护进程内存并按 (epoch, username) 隔离 */
+  let xdClient: XiaodaClient | null = null;
+  let xdEpoch = -1;
+  let xdUser = '';
+  let xdInflight: Promise<XiaodaClient> | null = null;
+  const XIAODA_HOSTS = new Set(['id.tsinghua.edu.cn', 'www.xiaoda.tsinghua.edu.cn', 'xiaoda.tsinghua.edu.cn', 'webvpn.tsinghua.edu.cn']);
+  const xiaodaFetch = async (url: string, init: RequestInit = {}) => {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || !XIAODA_HOSTS.has(u.hostname)) {
+      throw Object.assign(new Error(`HOST_BLOCKED:${u.hostname}`), { code: 'XIAODA_URL_REJECTED' });
+    }
+    if (typeof init.body === 'string' && /(?:^|&)i_pass=/.test(init.body) && u.hostname !== 'id.tsinghua.edu.cn' && u.hostname !== 'webvpn.tsinghua.edu.cn') {
+      throw Object.assign(new Error('CREDENTIAL_TARGET_REJECTED'), { code: 'XIAODA_CREDENTIAL_TARGET_REJECTED' });
+    }
+    return runtime.fetch(url, init);
+  };
+  const xiaodaDirectFetch = async (url: string, init: RequestInit = {}) => {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || !XIAODA_HOSTS.has(u.hostname)) {
+      throw Object.assign(new Error(`HOST_BLOCKED:${u.hostname}`), { code: 'XIAODA_URL_REJECTED' });
+    }
+    return runtime.fetchCampusDirect(url, init);
+  };
+  async function ensureXiaoda(force = false): Promise<XiaodaClient> {
+    const epoch = runtime.epoch();
+    const user = session.username;
+    if (!force && xdClient && xdEpoch === epoch && xdUser === user && xdClient.hasToken()) {
+      const exp = xdClient.tokenExpiresAt();
+      if (exp === null || exp > Date.now() + 60_000) return xdClient;
+    }
+    if (xdInflight) return xdInflight;
+    xdInflight = (async () => {
+      const cred = typeof session.getIdCredentials === 'function' ? session.getIdCredentials() : null;
+      let lastErr: unknown = null;
+      for (const fn of [xiaodaDirectFetch, xiaodaFetch]) {
+        try {
+          const c = new XiaodaClient({ fetch: fn });
+          await c.login(cred?.username, cred?.password, session.fingerprint, session.finger3);
+          runtime.assertCurrent(epoch);
+          if (session.username !== user) throw Object.assign(new Error('AUTH_SESSION_CHANGED'), { code: 'AUTH_SESSION_CHANGED' });
+          xdClient = c;
+          xdEpoch = epoch;
+          xdUser = user;
+          return c;
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+      const rawMsg = lastErr instanceof Error ? lastErr.message.replace(/ticket=[^&\s"']+/gi, 'ticket=***').slice(0, 140) : 'LOGIN_FAILED';
+      throw Object.assign(new Error(rawMsg), { code: 'XIAODA_AUTH_REQUIRED' });
+    })().finally(() => {
+      xdInflight = null;
+    });
+    return xdInflight;
+  }
+  async function withXiaoda<T>(fn: (c: XiaodaClient) => Promise<T>): Promise<T> {
+    const c = await ensureXiaoda(false);
+    try {
+      return await fn(c);
+    } catch (e) {
+      if (e instanceof XiaodaAuthRequiredError) {
+        xdClient = null;
+        return fn(await ensureXiaoda(true));
+      }
+      throw e;
+    }
+  }
+  add('xiaoda.status', 'xiaoda:read', async () => {
+    const u = await withXiaoda((c) => c.getUserInfo());
+    return { available: true, name: u.name, department: u.department };
+  });
+  add('xiaoda.balance', 'xiaoda:read', () => withXiaoda((c) => c.dadouBalance()));
+  add('xiaoda.models', 'xiaoda:read', () => withXiaoda((c) => c.customModels()));
+  add('xiaoda.agents', 'xiaoda:read', async () => {
+    const groups = await withXiaoda((c) => c.builtinGroups());
+    return groups.flatMap((g) => (g.members ?? []).map((m) => ({ ...m, group: g.name })));
+  });
+  add('xiaoda.conversations', 'xiaoda:read', ([page = 1]) => withXiaoda((c) => c.conversationPage(Number(page) || 1, 15)));
+  add('xiaoda.conversation', 'xiaoda:read', ([id]) => withXiaoda((c) => c.conversationMessages(String(id))));
+  add('xiaoda.skills', 'xiaoda:read', ([query = '', page = 1]) =>
+    withXiaoda((c) => (String(query).trim() ? c.skillSearch(String(query).trim(), Number(page) || 1, 15) : c.skillList(Number(page) || 1, 15))),
+  );
+  add('xiaoda.skill', 'xiaoda:read', ([id]) => withXiaoda((c) => c.skillDetail(String(id))));
+  add('xiaoda.ask', 'xiaoda:chat', async ([agentId, question], ctx) => {
+    await ctx.beforeWrite();
+    return withXiaoda(async (c) => {
+      const convId = await c.createConversation();
+      return c.chatNative({ agentId: String(agentId), query: String(question), convId, onDelta: () => {} });
+    });
+  });
   return operations;
 }

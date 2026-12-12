@@ -375,10 +375,30 @@ pub(crate) fn process_alive(pid: u32) -> bool {
 fn public_status(status: &Value) -> Value {
     json!({"running":true,"protocolVersion":PROTOCOL,"version":status.get("version"),"pid":status.get("pid"),"runtimeId":status.get("runtimeId")})
 }
-fn version_parts(value: &str) -> Option<[u64; 4]> {
-    let (base, fix) = match value.split_once("-fix-") {
-        Some((base, fix)) => (base, fix.parse::<u64>().ok()?),
-        None => (value, 0),
+fn version_parts(value: &str) -> Option<[u64; 5]> {
+    let (base, track, seq) = match value.split_once('-') {
+        None => (value, 4, 0),
+        Some((base, suffix)) => {
+            if let Some(fix) = suffix.strip_prefix("fix-") {
+                (base, 4, fix.parse::<u64>().ok()?)
+            } else if let Some((tag, rest)) = suffix.split_once('.').or_else(|| suffix.split_once('-')) {
+                let track = match tag {
+                    "alpha" => 1,
+                    "beta" => 2,
+                    "rc" => 3,
+                    _ => return None,
+                };
+                (base, track, rest.parse::<u64>().ok()?)
+            } else {
+                let track = match suffix {
+                    "alpha" => 1,
+                    "beta" => 2,
+                    "rc" => 3,
+                    _ => return None,
+                };
+                (base, track, 0)
+            }
+        }
     };
     let mut parts: Vec<_> = base
         .split('.')
@@ -388,7 +408,8 @@ fn version_parts(value: &str) -> Option<[u64; 4]> {
     if parts.len() != 3 {
         return None;
     }
-    parts.push(fix);
+    parts.push(track);
+    parts.push(seq);
     parts.try_into().ok()
 }
 fn later_version(status: &Value, bundled: &Manifest) -> bool {
@@ -805,8 +826,13 @@ mod tests {
     fn stable_hotfixes_sort_between_base_and_next_patch() {
         assert!(version_parts("0.11.4-fix-1") > version_parts("0.11.4"));
         assert!(version_parts("0.11.4-fix-2") > version_parts("0.11.4-fix-1"));
+        assert!(version_parts("0.11.5-beta") > version_parts("0.11.4-fix-3"));
+        assert!(version_parts("0.11.5-beta.2") > version_parts("0.11.5-beta"));
+        assert!(version_parts("0.11.5-rc.1") > version_parts("0.11.5-beta.2"));
+        assert!(version_parts("0.11.5") > version_parts("0.11.5-rc.1"));
         assert!(version_parts("0.11.5") > version_parts("0.11.4-fix-2"));
         assert!(version_parts("0.11.4-fix-x").is_none());
+        assert!(version_parts("0.11.5-beta-foo").is_none());
     }
     #[test]
     fn startup_diagnostics_only_surface_structured_safe_codes() {

@@ -276,38 +276,11 @@ export class StyleDirector {
     const resolved = this.resolvedAccent();
     const style = root.style;
     if (!resolved) {
-      for (const t of ["--og-accent", "--og-accent-strong", "--og-accent-soft", "--og-accent-soft-line", "--og-accent-on", "--og-accent-quiet", "--og-ring", "--og-selected", "--og-accent-inverse"]) {
-        style.removeProperty(t);
-      }
+      for (const t of ACCENT_TOKENS) style.removeProperty(t);
       return;
     }
-    const { accent, theme } = resolved;
-    const base = parseColor(theme?.roles?.["surface-1"] ?? REF_SURFACE[scheme]) ?? { r: 255, g: 255, b: 255, a: 1 };
-    const white: Rgba = { r: 255, g: 255, b: 255, a: 1 };
-    const black: Rgba = { r: 0, g: 0, b: 0, a: 1 };
-
-    // 强档：亮色下往黑走（hover 更深），暗色下往白走（hover 更亮）
-    const strongSeed = scheme === "light" ? black : white;
-    const strong = theme?.accentStrong ? (parseColor(theme.accentStrong) ?? mix(accent, strongSeed, 0.18)) : mix(accent, strongSeed, 0.18);
-    // 柔底：主题色 12% 压在当前档位上（不是纯白，避免亮暗两套写法分裂）
-    const soft = scheme === "light" ? mix(accent, base, 0.88) : { ...accent, a: 0.15 };
-    const softLine = scheme === "light" ? mix(accent, base, 0.7) : { ...accent, a: 0.32 };
-    // 压色：强调色当文字用，必须先在当前面上过 4.5:1
-    const quiet = ensureContrast(accent, base, 4.5);
-    const on = theme?.accentOn ? (parseColor(theme.accentOn) ?? bestOn(accent).color) : bestOn(accent).color;
-    const ringColor = { ...accent, a: scheme === "light" ? 0.28 : 0.38 };
-
-    style.setProperty("--og-accent", toCss({ ...accent, a: 1 }));
-    style.setProperty("--og-accent-strong", toCss({ ...strong, a: 1 }));
-    style.setProperty("--og-accent-soft", toCss(soft));
-    style.setProperty("--og-accent-soft-line", toCss(softLine));
-    style.setProperty("--og-accent-on", toCss(on));
-    style.setProperty("--og-accent-quiet", toCss({ ...quiet, a: 1 }));
-    style.setProperty("--og-ring", `0 0 0 var(--og-ring-width) ${toCss(ringColor)}`);
-    // 选中态叠色跟随强调色（否则换主题后选中行还是紫的）
-    style.setProperty("--og-selected", toCss(scheme === "light" ? mix(accent, base, 0.86) : { ...accent, a: 0.2 }));
-    // 反色面上的强调色（tooltip 里的链接等）
-    style.setProperty("--og-accent-inverse", toCss(ensureContrast(accent, scheme === "light" ? black : white, 4.5)));
+    const tokens = deriveAccentTokens(resolved.accent, scheme, resolved.theme);
+    for (const [k, v] of Object.entries(tokens)) style.setProperty(k, v);
   }
 
   #renderScopes(): void {
@@ -388,8 +361,45 @@ export function resolveScopeDecl(key: ScopeToken, value: string): string | null 
   }
 }
 
-function tokenVar(key: ScopeToken): string {
-  return `--og-c-${key}`;
+const ACCENT_TOKENS = [
+  "--og-accent",
+  "--og-accent-strong",
+  "--og-accent-soft",
+  "--og-accent-soft-line",
+  "--og-accent-on",
+  "--og-accent-quiet",
+  "--og-ring",
+  "--og-selected",
+  "--og-accent-inverse",
+] as const;
+
+/** 纯函数：由一个主题强调色派生完整强调色令牌族（DOM 落盘与 SSR/测试共享同一实现） */
+function deriveAccentTokens(accent: Rgba, scheme: OGScheme, theme: OGTheme | null): Record<string, string> {
+  const base = parseColor(theme?.roles?.["surface-1"] ?? REF_SURFACE[scheme]) ?? { r: 255, g: 255, b: 255, a: 1 };
+  const white: Rgba = { r: 255, g: 255, b: 255, a: 1 };
+  const black: Rgba = { r: 0, g: 0, b: 0, a: 1 };
+
+  const strongSeed = scheme === "light" ? black : white;
+  const strong = theme?.accentStrong
+    ? (parseColor(theme.accentStrong) ?? mix(accent, strongSeed, 0.18))
+    : mix(accent, strongSeed, 0.18);
+  const soft = scheme === "light" ? mix(accent, base, 0.88) : { ...accent, a: 0.15 };
+  const softLine = scheme === "light" ? mix(accent, base, 0.7) : { ...accent, a: 0.32 };
+  const quiet = ensureContrast(accent, base, 4.5);
+  const on = theme?.accentOn ? (parseColor(theme.accentOn) ?? bestOn(accent).color) : bestOn(accent).color;
+  const ringColor = { ...accent, a: scheme === "light" ? 0.28 : 0.38 };
+
+  return {
+    "--og-accent": toCss({ ...accent, a: 1 }),
+    "--og-accent-strong": toCss({ ...strong, a: 1 }),
+    "--og-accent-soft": toCss(soft),
+    "--og-accent-soft-line": toCss(softLine),
+    "--og-accent-on": toCss(on),
+    "--og-accent-quiet": toCss({ ...quiet, a: 1 }),
+    "--og-ring": `0 0 0 var(--og-ring-width) ${toCss(ringColor)}`,
+    "--og-selected": toCss(scheme === "light" ? mix(accent, base, 0.86) : { ...accent, a: 0.2 }),
+    "--og-accent-inverse": toCss(ensureContrast(accent, scheme === "light" ? black : white, 4.5)),
+  };
 }
 
 function writeStyle(id: string, css: string): void {
@@ -476,11 +486,7 @@ export function resolveAxes(axes: Partial<OGAxes>, scheme: OGScheme): Record<str
   }
   const accent = typeof merged.theme === "string" ? parseColor(merged.theme) : merged.theme ? parseColor(merged.theme.accent) : null;
   if (accent) {
-    const base = parseColor(theme?.roles?.["surface-1"] ?? REF_SURFACE[scheme]) ?? { r: 255, g: 255, b: 255, a: 1 };
-    out["--og-accent"] = toCss({ ...accent, a: 1 });
-    out["--og-accent-soft"] = toCss(scheme === "light" ? mix(accent, base, 0.88) : { ...accent, a: 0.15 });
-    out["--og-accent-on"] = toCss(bestOn(accent).color);
-    out["--og-accent-quiet"] = toCss(ensureContrast(accent, base, 4.5));
+    Object.assign(out, deriveAccentTokens(accent, scheme, theme));
   }
   return out;
 }

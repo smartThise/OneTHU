@@ -1772,6 +1772,23 @@
     "mutation": false
   },
   {
+    "name": "learn.groups",
+    "description": "Read the user's course groups and members in Web Learning.",
+    "parameters": {
+      "type": "array",
+      "items": [
+        {
+          "type": "string",
+          "title": "wlkcid"
+        }
+      ],
+      "minItems": 1,
+      "maxItems": 1,
+      "additionalItems": false
+    },
+    "mutation": false
+  },
+  {
     "name": "learn.bbsBoards",
     "description": "learn.bbsBoards",
     "parameters": {

@@ -1589,7 +1589,7 @@ export function ChatDock(): ReactNode {
         const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
         if (isPhoneNow()) {
           const gap = 6;
-          const barTop = el.closest(".ex-bbar")?.getBoundingClientRect().top ?? r.top;
+          const barTop = el.closest(".ex-bbar, .mac-toolbar")?.getBoundingClientRect().top ?? r.top;
           const bottomEdge = Math.min(barTop - gap, viewportBottom - gap);
           setCapsuleRect({
             left: gap, width: Math.max(window.innerWidth - gap * 2, 0), bottom: r.bottom, topdock: false,
@@ -1598,9 +1598,9 @@ export function ChatDock(): ReactNode {
           });
           return;
         }
-        /* 顶置判定：胶囊所在 ex-bbar 在视口上半部 = 两行顶置桌面形态（窗朝下生长）；
+        /* 顶置判定：胶囊所在 ex-bbar / mac-toolbar 在视口上半部 = 顶置桌面形态（窗朝下生长）；
            手机底栏（bottom 形态）在同页签里 y≈vh-48，判定天然分叉 */
-        const bar = el.closest(".ex-bbar");
+        const bar = el.closest(".ex-bbar, .mac-toolbar");
         const inTopbar = !!bar && bar.getBoundingClientRect().top < window.innerHeight / 2;
         const bottomEdge = Math.min(r.top - 4, viewportBottom - 8);
         setCapsuleRect({

@@ -79,7 +79,7 @@ const TOP_PAGES = new Set([
   "homepage", "learn", "schedule", "trace", "otherinfo", "info", "life", "reserve", "zhjwxk", "thos",
   "mail", "cloud", "gitlab", "thubook", "xiaoda", "tasks", "services", "favs", "boards", "board",
   "learn-assignments", "learn-notices", "learn-files", "learn-search", "learn-semester",
-  "contacts", "org", "vault",
+  "contacts", "org", "vault", "gateway",
 ]);
 import {
   getCloudCalConfig, getCloudEvents, getLocalEvents, msSinceSync, syncCloudCal,
@@ -2034,18 +2034,29 @@ function jsWsCloseOwner(owner: string): Promise<void> {
 
 /* ═══ 小OH 扩展（learn/venue/xk/kongjian）辅助 ═══ */
 /**
- * zhjwxk 会话：本机记住的凭据 + 设备指纹。必须模块级缓存同一个对象——
- * core 的入口缓存按会话对象（WeakMap）存，每次新建对象=每次重跑整条
- * xklogin 链（最多 25 跳）：又慢又容易「登录未落地」（2026-09-07 19:29 实录）。
+ * zhjwxk 会话：优先直接复用选课工作台（state/data.ts）的共享会话单例
+ * （同 WeakMap 键 + Rust nativeFetch 原生重定向/Cookie 仓，避免 universalFetch
+ * 触发 WebVPN 25 跳死循环与重复 xklogin）。
  */
 let _xkSession: import("@onethu/core").ZhjwxkSession | null = null;
 async function xkSession(): Promise<import("@onethu/core").ZhjwxkSession> {
+  const { getSharedXkSession } = await import("../state/data.js");
+  const shared = getSharedXkSession();
+  if (shared.username) return shared;
   const cred = await loadRemembered();
   if (!cred) throw new Error(i18n("plugins.facade.38273097f67a"));
   if (_xkSession && _xkSession.username === cred.username && _xkSession.password === cred.password) {
     return _xkSession;
   }
-  _xkSession = { http, username: cred.username, password: cred.password, fingerprint: await currentFingerprint(), isoFetch: universalFetch, finger3: await (await import("../lib/clients.js")).loadFinger3Safe() };
+  const { nativeFetch } = await import("../lib/transport.js");
+  _xkSession = {
+    http,
+    username: cred.username,
+    password: cred.password,
+    fingerprint: await currentFingerprint(),
+    isoFetch: nativeFetch as unknown as typeof universalFetch,
+    finger3: await (await import("../lib/clients.js")).loadFinger3Safe(),
+  };
   return _xkSession;
 }
 

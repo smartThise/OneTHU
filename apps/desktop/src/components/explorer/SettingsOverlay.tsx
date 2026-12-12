@@ -69,15 +69,18 @@ export function SettingsOverlay(): ReactNode {
     const panel = panelRef.current;
     const mask = maskRef.current;
     if (panel) {
+      /* 只动画 transform + fill: "backwards"：不碰 opacity、不挂常驻合成层，
+         避免 WebKit 建立 backdrop root 导致设置页液态玻璃 backdrop-filter 彻底失效。 */
       enterAnims.current.push(panel.animate(
-        [{ opacity: 0, transform: "translate3d(18px, 0, 0)" }, { opacity: 1, transform: "none" }],
-        { duration: ms(token("--dur-3", "300ms"), 300), easing: token("--ease-ios", "ease"), fill: "both" },
+        [{ transform: "translate3d(0, 10px, 0) scale(0.982)" }, { transform: "none" }],
+        { duration: ms(token("--dur-3", "280ms"), 280), easing: token("--og-mac-ease-apple", "cubic-bezier(0.22, 1, 0.36, 1)"), fill: "backwards" },
       ));
     }
     if (mask) {
+      const targetBg = getComputedStyle(mask).backgroundColor;
       enterAnims.current.push(mask.animate(
-        [{ opacity: 0 }, { opacity: 1 }],
-        { duration: ms(token("--dur-2", "200ms"), 200), easing: token("--ease-out", "ease"), fill: "both" },
+        [{ backgroundColor: "transparent" }, { backgroundColor: targetBg }],
+        { duration: ms(token("--dur-2", "200ms"), 200), easing: token("--ease-out", "ease"), fill: "backwards" },
       ));
     }
   }, [entry]);

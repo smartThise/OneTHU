@@ -1,10 +1,10 @@
 /* OneGUI · 布局原语（Stack / Inline / Spacer / Grow）
  *
  * 页面的"排版"只有这四个动作：纵向堆叠、横向排列、撑开剩余、按比例生长。
- * 间距只能取 0–10 档（4pt 网格），从根上避免 13px/10px 这种随手值（旧代码里 688 处）。
+ * 间距严格落在 0–10 档（4pt 网格），所有 OneBase 公共属性统一透传。
  */
 import type { ReactNode } from "react";
-import { cx, one, scopeProps, type OneBase } from "./kit.js";
+import { baseDomProps, cx, one, type OneBase } from "./kit.js";
 
 export type Gap = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 export type Align = "start" | "center" | "end" | "baseline" | "stretch";
@@ -24,7 +24,7 @@ export interface StackProps extends OneBase {
   children?: ReactNode;
 }
 
-export function Stack({ gap = 0, align, justify, wrap, fill, pad, as: Tag = "div", scope, className, children }: StackProps): ReactNode {
+export function Stack({ gap = 0, align, justify, wrap, fill, pad, as: Tag = "div", className, children, ...base }: StackProps): ReactNode {
   const cls = cx(
     one("stack").toString(),
     gap > 0 ? `og-stack--gap-${gap}` : "",
@@ -36,7 +36,7 @@ export function Stack({ gap = 0, align, justify, wrap, fill, pad, as: Tag = "div
     className,
   );
   return (
-    <Tag {...scopeProps(scope)} className={cls}>
+    <Tag {...baseDomProps(base)} className={cls}>
       {children}
     </Tag>
   );
@@ -49,7 +49,7 @@ export interface InlineProps extends StackProps {
   spread?: boolean;
 }
 
-export function Inline({ gap = 2, vAlign = "center", spread, align, justify, wrap, fill, pad, as: Tag = "div", scope, className, children }: InlineProps): ReactNode {
+export function Inline({ gap = 2, vAlign = "center", spread, align, justify, wrap, fill, pad, as: Tag = "div", className, children, ...base }: InlineProps): ReactNode {
   const cls = cx(
     one("inline").toString(),
     gap > 0 ? `og-inline--gap-${gap}` : "",
@@ -63,7 +63,7 @@ export function Inline({ gap = 2, vAlign = "center", spread, align, justify, wra
     className,
   );
   return (
-    <Tag {...scopeProps(scope)} className={cls}>
+    <Tag {...baseDomProps(base)} className={cls}>
       {children}
     </Tag>
   );
@@ -75,6 +75,6 @@ export function Spacer({ grow = true }: { grow?: boolean }): ReactNode {
 }
 
 /** 按比例生长（flex: 1），用于"这一格占满" */
-export function Grow({ children, className }: { children?: ReactNode; className?: string }): ReactNode {
-  return <div className={cx("og-grow", className)}>{children}</div>;
+export function Grow({ children, className, ...base }: { children?: ReactNode } & Pick<OneBase, "id" | "scope" | "className" | "data-testid">): ReactNode {
+  return <div {...baseDomProps(base)} className={cx("og-grow", className)}>{children}</div>;
 }

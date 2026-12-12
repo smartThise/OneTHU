@@ -31,6 +31,7 @@ import CloudPage from "../../pages/CloudPage.js";
 import GitLabPage from "../../pages/GitLabPage.js";
 import ThubookPage from "../../pages/ThubookPage.js";
 import { XiaodaPage } from "../../pages/xiaoda/XiaodaPage.js";
+import { GatewayPage } from "../../pages/GatewayPage.js";
 import { TracePage } from "../../pages/Trace.js";
 import { SettingsPage } from "../../pages/Settings.js";
 import { PluginsPage } from "../../pages/Plugins.js";
@@ -130,6 +131,8 @@ export function renderPage(page: Page): ReactNode {
       return <ThubookPage />;
     case "xiaoda":
       return <XiaodaPage />;
+    case "gateway":
+      return <GatewayPage />;
     case "trace":
       return <TracePage />;
     case "otherinfo":

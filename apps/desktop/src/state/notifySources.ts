@@ -86,6 +86,7 @@ export async function ensureNotifyRuntime(): Promise<NotifyRuntime> {
   notifyRuntime = createNotifyRuntime({
     invoke: invokeBridge,
     backendAvailable: kind !== "none",
+    capsuleAvailable: kind === "android",
     onError: (m) => console.warn("[notify]", m),
     collect: collectNotifyInputs,
     subscribe: subscribeNotifySources,

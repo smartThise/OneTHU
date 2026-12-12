@@ -199,6 +199,24 @@ export function IconChevron({ size, className, title }: IconGlyphProps): ReactNo
   );
 }
 
+export const IconChevronRight = IconChevron;
+
+export function IconChevronLeft({ size, className, title }: IconGlyphProps): ReactNode {
+  return (
+    <Icon size={size} className={className} title={title}>
+      <path d="m15 5-7 7 7 7" />
+    </Icon>
+  );
+}
+
+export function IconChevronDown({ size, className, title }: IconGlyphProps): ReactNode {
+  return (
+    <Icon size={size} className={className} title={title}>
+      <path d="m6 9 6 6 6-6" />
+    </Icon>
+  );
+}
+
 export function IconSearch({ size, className, title }: IconGlyphProps): ReactNode {
   return (
     <Icon size={size} className={className} title={title}>

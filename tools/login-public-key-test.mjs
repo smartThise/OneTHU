@@ -323,6 +323,59 @@ await check("read-only verification checks the owner and never starts a login fo
     assert.equal(posts, 0);
   }
 });
+await check("a missing Info service cookie can be warmed up with the existing campus session", async () => {
+  const calls = [];
+  let warmed = false;
+  setPlatformFetch(async (url, init) => {
+    assert.notEqual(init.method, "POST");
+    const path = new URL(url).pathname;
+    if (path.endsWith("/wengine-vpn/cookie")) {
+      calls.push("cookie");
+      return reply(warmed ? "XSRF-TOKEN=fixture-csrf;" : "", url);
+    }
+    if (path.endsWith("/f/info/gxfw_fg/common/index")) {
+      calls.push("entry"); warmed = true;
+      return reply("<main>Fixture Info portal</main>", url);
+    }
+    assert(path.endsWith("/grjbxx"));
+    calls.push("identity");
+    return reply('{"object":{"ryh":"123456"}}', url);
+  });
+  assert.equal(await verifyAndReLogin(helper(), { allowLogin: false }), false);
+  assert.deepEqual(calls, ["cookie", "entry", "cookie", "identity"]);
+});
+await check("a background renewal challenged for 2FA ends before sending or waiting for a code", async () => {
+  const h = { ...helper(), twoFactorMethodHook: () => { throw Error("Opened interactive challenge"); } };
+  const calls = [];
+  setPlatformFetch(async (url, init) => {
+    const path = new URL(url).pathname;
+    calls.push([path, init.method]);
+    if (path.endsWith("/wengine-vpn/cookie")) return reply("expired", url, 401);
+    if (path === "/login") return reply(KEY, url);
+    if (url === ID_CHECK) return reply(TWO_FACTOR_SHELL, url);
+    throw Error("Unexpected background authentication request");
+  });
+  await assert.rejects(verifyAndReLogin(h, { interactive: false }), { code: "AUTH_2FA_REQUIRED" });
+  assert.equal(calls.filter(([, method]) => method === "POST").length, 1);
+  assert.equal(getOutstandingLoginIdentity(), null);
+});
+await check("targeted background roaming cannot start a 2FA prompt or post an empty password", async () => {
+  let requests = 0;
+  setPlatformFetch(async (url, init) => {
+    requests++;
+    assert.notEqual(init.method, "POST");
+    return reply(TWO_FACTOR_SHELL, url);
+  });
+  await assert.rejects(roam(helper(), "id", "fixture", { interactive: false }), { code: "AUTH_2FA_REQUIRED" });
+  assert.equal(requests, 1);
+  setPlatformFetch(async (url, init) => {
+    requests++;
+    assert.notEqual(init.method, "POST");
+    return reply(KEY, url);
+  });
+  await assert.rejects(roam({ ...helper(), password: "" }, "id", "fixture", { interactive: false }), { code: "AUTH_CREDENTIALS_REQUIRED" });
+  assert.equal(requests, 2);
+});
 await check("service HTTP 5xx stops at the failed operation before attempting roaming", async () => {
   for (const status of [500, 502, 503, 504]) {
     let requests = 0;

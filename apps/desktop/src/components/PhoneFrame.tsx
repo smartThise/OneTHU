@@ -54,6 +54,7 @@ export default function PhoneFrame() {
   const [devId, setDevId] = useState(q0.get("device") ?? "15pro");
   const [land, setLand] = useState(q0.get("land") === "1");
   const [scene, setScene] = useState(q0.get("scene") ?? "real");
+  const [platform, setPlatform] = useState(q0.get("platform") ?? "auto");
   const [fit, setFit] = useState(q0.get("fit") !== "0");
   const [nonce, setNonce] = useState(0);
   /* Tauri 桥状态：取景框是 iframe，Tauri 只注入主 frame —— 应用侧的 lib/tauriBridge.ts 会从父窗口认领。
@@ -72,6 +73,15 @@ export default function PhoneFrame() {
     return () => window.removeEventListener("resize", on);
   }, []);
 
+  /* 进入取景框工作室时清空主窗口原生 AppKit 玻璃/壁纸视图，防止父窗口残留胶囊透到工作室背景 */
+  useEffect(() => {
+    const inv = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> } }).__TAURI_INTERNALS__?.invoke;
+    if (typeof inv !== "function") return;
+    void inv("macos_set_chrome_mode", { enabled: false }).catch(() => undefined);
+    void inv("macos_set_glass_rects", { rects: [] }).catch(() => undefined);
+    void inv("macos_set_wallpaper", { kind: "none", value: "", lum: "none" }).catch(() => undefined);
+  }, []);
+
   /* 适应窗口：只做 transform 缩放，**不改视口尺寸**——里面那份文档量到的仍是 vw×vh */
   const scale = useMemo(() => {
     if (!fit) return 1;
@@ -80,7 +90,17 @@ export default function PhoneFrame() {
   }, [uiLocale, fit, box.w, box.h, vw, vh]);
 
   const sceneQ = SCENES.find((s) => s.id === scene)?.q ?? "";
-  const inner = `/?${sceneQ ? sceneQ + "&" : ""}__phone_frame=1${nonce ? `&_r=${nonce}` : ""}`;
+  const effectivePlat = platform === "auto" ? (dev.id === "pixel8" ? "android" : "ios") : platform;
+  const isNarrowFrame = vw < 600;
+  const platQ = effectivePlat === "android"
+    ? (isNarrowFrame ? "android=1&phone=1" : "android=1")
+    : effectivePlat === "windows"
+      ? (isNarrowFrame ? "windows=1&phone=1" : "windows=1")
+      : effectivePlat === "ios"
+        ? (isNarrowFrame ? "ios=1&phone=1" : "macos=1")
+        : "macos=0";
+  const parts = [sceneQ, platQ, "__phone_frame=1", nonce ? `_r=${nonce}` : ""].filter(Boolean);
+  const inner = `/?${parts.join("&")}`;
 
   return (
     <div className="og-device-studio">
@@ -89,6 +109,13 @@ export default function PhoneFrame() {
         <span className="og-device-hint">{i18nRich("components.phoneframe.106cfc0dd145", { vw: vw, vh: vh, value: land ? i18n("components.phoneframe.fe69334dbac9") : i18n("components.phoneframe.559a3fa4fb30"), value2: Math.round(scale * 100) })}</span>
         <Select value={devId} onChange={setDevId} aria-label={i18n("components.phoneframe.e1506406a5bd")}>
           {DEVICES.map((d) => <option key={d.id} value={d.id}>{d.name} · {d.w}×{d.h}</option>)}
+        </Select>
+        <Select value={platform} onChange={setPlatform} aria-label="Platform">
+          <option value="auto">Auto ({dev.id === "pixel8" ? "Android" : "iOS 26"})</option>
+          <option value="ios">iOS 26 AppKit</option>
+          <option value="android">Android AGSL</option>
+          <option value="windows">Windows WebGL2</option>
+          <option value="classic">Classic</option>
         </Select>
         <Btn variant="outline" size="sm" onClick={() => setLand((v) => !v)}>{land ? i18n("components.phoneframe.e349115d9737") : i18n("components.phoneframe.a2ff75ffc978")}</Btn>
         <Select value={scene} onChange={setScene} aria-label={i18n("components.phoneframe.7f72f06a8877")}>
@@ -107,8 +134,8 @@ export default function PhoneFrame() {
       <div ref={wrapRef} className="og-device-stage">
         <div className="og-device-frame" style={{ "--og-device-w": `${vw}px`, "--og-device-h": `${vh}px`, "--og-device-scale": scale } as CSSProperties}>
           <iframe
-            key={`${dev.id}-${land}-${scene}-${nonce}`}
-            title={i18n("components.phoneframe.54c286e31d4e")}
+            key={`${dev.id}-${land}-${scene}-${platform}-${nonce}`}
+            aria-label={i18n("components.phoneframe.54c286e31d4e")}
             src={inner}
             onLoad={(e) => {
               const win = e.currentTarget.contentWindow;

@@ -1,20 +1,16 @@
-import { useOneGUILocale } from "../locale.js";
 /* OneGUI · 应用壳（AppShell）+ 导航件（NavRail / TabStrip / MobileTabBar）
  *
- * 全站唯一的外框：桌面=左竖栏 + 顶栏 + 内容；手机=顶栏 + 内容 + 底部标签条。
- * 旧实现（Layout.tsx + explorer-ui.css 等 4 个文件）里这些是手写 DOM + 手写 class，
- * 现在收成一个受控模式组件：应用只喂 tabs/active/回调，样式与几何全归库。
- *
- * 与旧实现对齐的 UX（不许变）：
- *   · 首页标签恒在且不可关（pinned）；标签条放不下时横向可滑，鼠标按住可拖动；
- *   · 「…」打开标签抽屉；手机底部条最多 5 个目的地，激活项有滑动胶囊；
- *   · 关闭标签点在 ×，中键/长按菜单仍由调用方接管。
+ * 重组修复：
+ *   - TabStrip 修复拖拽误触点击（pointerup 先清 drag.current 导致 click 永远误判未拖动）并接入 pointer capture；
+ *   - MobileTabBar 滑块胶囊改用真实测量位置与宽度 + ResizeObserver，不再写死 / 4 宽度；
+ *   - 统一使用库内 IconMore，透传 OneBase 公共属性。
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Icon } from "./chip.js";
-import { IconBtn } from "./button.js";
-import { cx, one, scopeProps } from "./kit.js";
+import { useOneGUILocale } from "../locale.js";
 import { useAxes } from "../pipeline/react.js";
+import { IconBtn } from "./button.js";
+import { IconMore } from "./icons.js";
+import { baseDomProps, cx, type OneBase } from "./kit.js";
 
 export interface ShellTab {
   id: string;
@@ -26,7 +22,7 @@ export interface ShellTab {
   onClose?: () => void;
 }
 
-export interface NavRailProps {
+export interface NavRailProps extends Pick<OneBase, "id" | "scope" | "className" | "data-testid"> {
   tabs: ShellTab[];
   activeTab: string;
   onSelect: (id: string) => void;
@@ -35,15 +31,17 @@ export interface NavRailProps {
   /** 竖栏底部动作区（复制 / 设置 / 宽窄） */
   actions?: ReactNode;
   brand?: ReactNode;
-  scope?: string;
-  className?: string;
 }
 
 /** 桌面左竖栏：一行一个标签页，激活项是整行胶囊 */
-export function NavRail({ tabs, activeTab, onSelect, narrow, actions, brand, scope, className }: NavRailProps): ReactNode {
+export function NavRail({ tabs, activeTab, onSelect, narrow, actions, brand, className, ...base }: NavRailProps): ReactNode {
   const { t: guiText } = useOneGUILocale();
   return (
-    <aside {...scopeProps(scope)} className={cx("og-rail", narrow ? "og-rail--narrow" : "", className)} aria-label={guiText("gui.tabs.label")}>
+    <aside
+      {...baseDomProps(base as Record<string, unknown>)}
+      className={cx("og-rail", narrow ? "og-rail--narrow" : "", className)}
+      aria-label={guiText("gui.tabs.label")}
+    >
       {brand ? <div className="og-rail-brand">{brand}</div> : null}
       <div className="og-rail-list" role="tablist" aria-orientation="vertical">
         {tabs.map((t) => (
@@ -79,7 +77,7 @@ export function NavRail({ tabs, activeTab, onSelect, narrow, actions, brand, sco
   );
 }
 
-export interface TabStripProps {
+export interface TabStripProps extends Pick<OneBase, "id" | "scope" | "className" | "data-testid"> {
   tabs: ShellTab[];
   activeTab: string;
   onSelect: (id: string) => void;
@@ -87,16 +85,15 @@ export interface TabStripProps {
   onMore?: () => void;
   /** 标签条首位之前的动作（复制当前标签页） */
   leading?: ReactNode;
-  scope?: string;
-  className?: string;
 }
 
-/** 横版标签条：可横滑 + 鼠标拖动，激活项下有滑动指示条 */
-export function TabStrip({ tabs, activeTab, onSelect, onMore, leading, scope, className }: TabStripProps): ReactNode {
+/** 横版标签条：可横滑 + 鼠标拖动（拖拽释放后抑制误触点击） */
+export function TabStrip({ tabs, activeTab, onSelect, onMore, leading, className, ...base }: TabStripProps): ReactNode {
   const { t: guiText } = useOneGUILocale();
   const rowRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
-  const drag = useRef<{ x: number; scrollLeft: number; moved: boolean } | null>(null);
+  const drag = useRef<{ x: number; scrollLeft: number; moved: boolean; pointerId: number } | null>(null);
+  const suppressClick = useRef(false);
 
   // 激活项滚进视野（切换标签时不许"看不见当前页"）
   useLayoutEffect(() => {
@@ -110,11 +107,11 @@ export function TabStrip({ tabs, activeTab, onSelect, onMore, leading, scope, cl
   }, [activeTab, tabs.length]);
 
   const onPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType !== "mouse") return;
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
     const row = rowRef.current;
     if (!row) return;
-    drag.current = { x: e.clientX, scrollLeft: row.scrollLeft, moved: false };
-    setDragging(true);
+    suppressClick.current = false;
+    drag.current = { x: e.clientX, scrollLeft: row.scrollLeft, moved: false, pointerId: e.pointerId };
   }, []);
 
   const onPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
@@ -122,17 +119,26 @@ export function TabStrip({ tabs, activeTab, onSelect, onMore, leading, scope, cl
     const row = rowRef.current;
     if (!d || !row) return;
     const dx = e.clientX - d.x;
-    if (Math.abs(dx) > 3) d.moved = true;
-    row.scrollLeft = d.scrollLeft - dx;
+    if (!d.moved && Math.abs(dx) > 3) {
+      d.moved = true;
+      setDragging(true);
+      row.setPointerCapture?.(d.pointerId);
+    }
+    if (d.moved) row.scrollLeft = d.scrollLeft - dx;
   }, []);
 
   const endDrag = useCallback(() => {
+    const d = drag.current;
+    if (d?.moved) {
+      suppressClick.current = true;
+      queueMicrotask(() => { suppressClick.current = false; });
+    }
     drag.current = null;
     setDragging(false);
   }, []);
 
   return (
-    <div {...scopeProps(scope)} className={cx("og-tabstrip", dragging ? "is-dragging" : "", className)}>
+    <div {...baseDomProps(base as Record<string, unknown>)} className={cx("og-tabstrip", dragging ? "is-dragging" : "", className)}>
       {leading}
       <div
         ref={rowRef}
@@ -141,7 +147,7 @@ export function TabStrip({ tabs, activeTab, onSelect, onMore, leading, scope, cl
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
-        onPointerLeave={endDrag}
+        onPointerCancel={endDrag}
       >
         {tabs.map((t) => (
           <button
@@ -150,7 +156,14 @@ export function TabStrip({ tabs, activeTab, onSelect, onMore, leading, scope, cl
             role="tab"
             aria-selected={t.id === activeTab}
             className={cx("og-tabitem", t.id === activeTab ? "is-active" : "")}
-            onClick={(e) => { if (!drag.current?.moved) { e.stopPropagation(); onSelect(t.id); } }}
+            onClick={(e) => {
+              if (suppressClick.current) {
+                e.preventDefault();
+                return;
+              }
+              e.stopPropagation();
+              onSelect(t.id);
+            }}
             onAuxClick={(e) => { if (e.button === 1 && !t.pinned) t.onClose?.(); }}
           >
             {t.icon ? <span className="og-tabitem-icon" aria-hidden="true">{t.icon}</span> : null}
@@ -170,38 +183,47 @@ export function TabStrip({ tabs, activeTab, onSelect, onMore, leading, scope, cl
           </button>
         ))}
       </div>
-      {onMore ? <IconBtn label={guiText("gui.tabs.all")} size="sm" variant="ghost" onClick={onMore} icon={<Icon size="sm"><circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" /></Icon>} /> : null}
+      {onMore ? <IconBtn label={guiText("gui.tabs.all")} size="sm" variant="ghost" onClick={onMore} icon={<IconMore size="sm" />} /> : null}
     </div>
   );
 }
 
-export interface MobileTabBarProps {
+export interface MobileTabBarProps extends Pick<OneBase, "id" | "scope" | "className" | "data-testid"> {
   items: ShellTab[];
   active: string;
   onSelect: (id: string) => void;
-  scope?: string;
-  className?: string;
 }
 
-/** 手机底部标签条：最多 5 个，激活项底下一条滑动胶囊（同一元素位移，不是各自淡入） */
-export function MobileTabBar({ items, active, onSelect, scope, className }: MobileTabBarProps): ReactNode {
+/** 手机底部标签条：最多 5 个，激活项底下一条动态实测宽度的滑动胶囊 */
+export function MobileTabBar({ items, active, onSelect, className, ...base }: MobileTabBarProps): ReactNode {
   const rowRef = useRef<HTMLDivElement | null>(null);
   const pillRef = useRef<HTMLSpanElement | null>(null);
 
-  useLayoutEffect(() => {
+  const syncPill = useCallback(() => {
     const row = rowRef.current;
     const pill = pillRef.current;
     const el = row?.querySelector<HTMLElement>(".og-tabbar-item.is-active");
     if (!row || !pill || !el) return;
     const rowRect = row.getBoundingClientRect();
     const rect = el.getBoundingClientRect();
-    const x = rect.left - rowRect.left + rect.width / 2 - rowRect.width / (items.length * 2);
-    pill.style.transform = `translateX(${Math.max(0, x)}px)`;
-  }, [active, items.length]);
+    if (rowRect.width === 0) return;
+    pill.style.width = `${rect.width}px`;
+    pill.style.transform = `translate(${rect.left - rowRect.left}px, -50%)`;
+  }, []);
+
+  useLayoutEffect(syncPill, [syncPill, active, items.length]);
+
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!row || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(syncPill);
+    ro.observe(row);
+    return () => ro.disconnect();
+  }, [syncPill]);
 
   return (
-    <nav {...scopeProps(scope)} className={cx("og-tabbar", className)}>
-      <span ref={pillRef} className="og-tabbar-pill" aria-hidden="true" />
+    <nav {...baseDomProps(base as Record<string, unknown>)} className={cx("og-tabbar", className)}>
+      <span ref={pillRef} className="og-tabbar-pill" data-og-dynamic="indicator" aria-hidden="true" />
       <div ref={rowRef} className="og-tabbar-row" role="tablist">
         {items.map((t) => (
           <button
@@ -222,7 +244,7 @@ export function MobileTabBar({ items, active, onSelect, scope, className }: Mobi
   );
 }
 
-export interface AppShellProps {
+export interface AppShellProps extends Pick<OneBase, "id" | "scope" | "className" | "data-testid"> {
   tabs: ShellTab[];
   activeTab: string;
   onSelectTab: (id: string) => void;
@@ -239,8 +261,6 @@ export interface AppShellProps {
   wallpaper?: ReactNode;
   /** 端形态：默认跟管线 platform 轴；预览/内嵌时可以显式指定 */
   platform?: "desktop" | "mobile";
-  scope?: string;
-  className?: string;
   children?: ReactNode;
 }
 
@@ -249,7 +269,7 @@ export interface AppShellProps {
  */
 export function AppShell({
   tabs, activeTab, onSelectTab, desktopLayout = "rail", railNarrow, onMore, railActions, tabLeading,
-  actions, brand, wallpaper, scope, className, children, platform: platformProp,
+  actions, brand, wallpaper, className, children, platform: platformProp, ...base
 }: AppShellProps): ReactNode {
   const { t: guiText } = useOneGUILocale();
   const axisPlatform = useAxes().platform;
@@ -265,7 +285,7 @@ export function AppShell({
   }, []);
 
   return (
-    <div {...scopeProps(scope)} className={cx("og-shell", mobile ? "og-shell--mobile" : "", className)}>
+    <div {...baseDomProps(base as Record<string, unknown>)} className={cx("og-shell", mobile ? "og-shell--mobile" : "", className)}>
       {wallpaper}
       {!mobile && desktopLayout === "rail" ? (
         <NavRail tabs={tabs} activeTab={activeTab} onSelect={onSelectTab} narrow={railNarrow} actions={railActions} brand={brand} />
@@ -274,7 +294,12 @@ export function AppShell({
       <div className="og-shell-main">
         <header className={cx("og-topbar", scrolled ? "is-scrolled" : "")}>
           {mobile ? (
-            <button type="button" className="og-topbar-brand" onClick={() => onSelectTab(tabs[0]?.id ?? "")} aria-label={guiText("gui.navigation.home")}>
+            <button
+              type="button"
+              className="og-topbar-brand"
+              onClick={() => onSelectTab(tabs[0]?.id ?? "")}
+              aria-label={guiText("gui.navigation.home")}
+            >
               {brand}
             </button>
           ) : desktopLayout === "strip" ? (

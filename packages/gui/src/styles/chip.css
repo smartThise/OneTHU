@@ -2,6 +2,10 @@
  * OneGUI · 图标 / 胶囊 / 标签 / 角标 / 分隔线 / 加载指示
  * ══════════════════════════════════════════════════════════════════════════ */
 
+/* 全站裸 <svg>（Icons.tsx 的图标没有类名）与文字同处 inline 排版时的基线：
+   default baseline 会让图形中心高于中文约 2px；:where 保持零特异性，组件可覆盖。 */
+:where(svg) { vertical-align: -0.14em; }
+
 .og-icon {
   display: inline-block;
   flex: 0 0 auto;
@@ -104,6 +108,7 @@
 .og-tag--t-warning { background: var(--og-warning-soft); color: var(--og-warning); }
 .og-tag--t-success { background: var(--og-success-soft); color: var(--og-success); }
 .og-tag--t-info { background: var(--og-info-soft); color: var(--og-info); }
+.og-tag--t-quiet { background: transparent; color: var(--og-content-3); }
 
 /* ── 角标 ── */
 .og-badge-host { position: relative; display: inline-flex; }
@@ -125,9 +130,9 @@
 
 .og-badge-host > .og-badge {
   position: absolute;
-  top: -4px;
-  right: -6px;
-  box-shadow: 0 0 0 2px var(--og-surface-1);
+  top: calc(var(--og-space-1) * -1);
+  right: calc((var(--og-space-1) + var(--og-geo-xs)) * -1);
+  box-shadow: 0 0 0 var(--og-geo-xs) var(--og-surface-1);
 }
 
 .og-badge--dot { min-width: var(--og-space-2); width: var(--og-space-2); height: var(--og-space-2); padding: 0; }
@@ -146,14 +151,14 @@
   display: inline-block;
   width: var(--og-icon-md);
   height: var(--og-icon-md);
-  border: 2px solid var(--og-line-2);
+  border: var(--og-geo-xs) solid var(--og-line-2);
   border-top-color: var(--og-accent);
   border-radius: var(--og-radius-full);
   animation: og-spin 720ms linear infinite;
 }
 
-.og-spinner--sm { width: var(--og-icon-sm); height: var(--og-icon-sm); border-width: 2px; }
-.og-spinner--lg { width: var(--og-icon-xl); height: var(--og-icon-xl); border-width: 3px; }
+.og-spinner--sm { width: var(--og-icon-sm); height: var(--og-icon-sm); border-width: var(--og-geo-xs); }
+.og-spinner--lg { width: var(--og-icon-xl); height: var(--og-icon-xl); border-width: var(--og-geo-sm); }
 .og-spinner--inverse { border-color: color-mix(in srgb, var(--og-content-inverse) 30%, transparent); border-top-color: var(--og-content-inverse); }
 
 /* 按钮里的加载指示：复用同一个转圈，颜色跟随按钮墨色 */

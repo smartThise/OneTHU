@@ -59,12 +59,8 @@ const snapCache = new Map<string, PhoneSheetSnap>();
 function readSnap(id: string): PhoneSheetSnap {
   const hit = snapCache.get(id);
   if (hit) return hit;
-  let v: PhoneSheetSnap = "half";
-  try {
-    if (localStorage.getItem(KEY_PREFIX + id) === "full") v = "full";
-  } catch {
-    /* 存不下就用默认半屏 */
-  }
+  /* 手机抽屉统一两态（全屏 ⟷ 下拉收起），打开默认全屏，不再卡在半屏。 */
+  const v: PhoneSheetSnap = "full";
   snapCache.set(id, v);
   return v;
 }
@@ -95,5 +91,5 @@ export function subscribeSheetSnap(f: () => void): () => void {
 
 /** 组件用：某抽屉当前的档位；SSR 快照给 half 兜底 */
 export function useSheetSnap(id: string): PhoneSheetSnap {
-  return useSyncExternalStore(subscribeSheetSnap, () => readSnap(id), (): PhoneSheetSnap => "half");
+  return useSyncExternalStore(subscribeSheetSnap, () => readSnap(id), (): PhoneSheetSnap => "full");
 }

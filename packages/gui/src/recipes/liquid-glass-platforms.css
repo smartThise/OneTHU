@@ -1,0 +1,1020 @@
+/* ════════════════════════════════════════════════════════════════════════════
+ * OneTHU · 跨平台新一代液态玻璃全站配方
+ *   1. macOS 竖屏/窄窗（<600px，data-mac-shell="ios-compact"）：iOS 26 原生 AppKit 悬浮液态壳
+ *   2. Android 原生（data-android-shell="liquid"）：Kotlin AGSL 真液态玻璃 + 移动端触感与浮岛
+ *   3. Windows 桌面/窄窗（data-win-shell="liquid"）：GPU WebGL2 实时计算液态玻璃 + Fluent 排版
+ *
+ * 严格遵循 OneGUI 契约（R1/R5/R9）：零字面色值、零裸 px、全部走 --og-* 令牌。
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/* ── ① 通用 GPU WebGL2 计算玻璃画布与原生壁纸底层穿透 ── */
+.liquid-webgl-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  z-index: var(--og-z-base);
+}
+
+html:root[data-glass-native="1"],
+html:root[data-glass-native="1"] body,
+html:root[data-mac-native-glass="1"],
+html:root[data-mac-native-glass="1"] body {
+  background: transparent !important;
+}
+
+/* 原生 AppKit / Android AGSL / Windows WebGL2 实际接管壁纸绘制后才隐藏 DOM 重复底图 */
+html:root[data-glass-native="1"][data-mac-native-wallpaper="1"] .shell-wallpaper-img {
+  opacity: 0;
+}
+
+/* Windows WebGL2 成功上传视频帧后隐藏底层原视频避免双画，保留播放器零中断解码 */
+html:root[data-glass-engine="windows-webgl"][data-glass-native="1"][data-mac-native-wallpaper="1"] .wall-video-layer {
+  opacity: 0;
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"] .explorer-shell .explorer-content::before {
+  background: transparent;
+}
+
+/* ── ② 紧凑竖屏统一壳（macOS 拖窄 iOS 26 AppKit 感 / Android 竖屏 / Windows 窄窗） ── */
+html:root[data-liquid-compact="1"] {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  scrollbar-gutter: auto;
+  scrollbar-width: none;
+}
+
+html:root[data-liquid-compact="1"]::-webkit-scrollbar,
+html:root[data-liquid-compact="1"] body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* 紧凑竖屏图标死居中校准（消除 .og-iconbtn / 胶囊内 SVG 偏心与基线偏移） */
+html:root[data-liquid-compact="1"] :is(
+  .ios-pill-group,
+  .ex-bbar,
+  .oneshot,
+  .board-viewport-tools,
+  .vault-box-button,
+  .hard-refresh-fab
+) svg {
+  display: block;
+  vertical-align: 0;
+  flex-shrink: 0;
+}
+
+html:root[data-liquid-compact="1"] .ios-pill-group :is(.og-iconbtn, .icon-btn) {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  line-height: 1 !important;
+}
+
+html:root[data-liquid-compact="1"] .ios-pill-group .og-iconbtn > .og-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* 紧凑竖屏统一曲率与圆角阶梯（消除部分 Android 机型上 squircle 与 round 混用造成的圆角/方角参差）：
+   所有卡片面统一 --og-radius-xl，所有控件/分段条统一 --og-radius-control，所有浮钮与胶囊统一 --og-radius-full。 */
+html:root[data-liquid-compact="1"],
+html:root.is-phone {
+  --og-corner-shape: round;
+  --og-radius-card: var(--og-radius-xl);
+  --og-mac-card-radius: var(--og-radius-xl);
+  --og-mac-control-radius: var(--og-radius-control);
+}
+
+html:root[data-mac-shell="ios-compact"] {
+  font-family: var(--og-mac-font-text);
+}
+
+html:root[data-liquid-compact="1"]:not([data-glass-native="1"]):not([data-mac-native-glass="1"]),
+html:root[data-liquid-compact="1"]:not([data-glass-native="1"]):not([data-mac-native-glass="1"]) body {
+  background: var(--og-mac-stage);
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell {
+  background: transparent;
+  min-height: 100dvh;
+}
+
+/* 隐藏旧版吸顶横栏与桌面竖栏（由 .ios-compact-topbar 浮动液态双岛接管） */
+html:root[data-liquid-compact="1"] .explorer-shell > .explorer-topbar,
+html:root[data-liquid-compact="1"] .explorer-shell > .ex-rail,
+html:root[data-liquid-compact="1"] .explorer-shell > .onego-bookmarks,
+html:root[data-liquid-compact="1"] .explorer-shell > .simple-header {
+  display: none !important;
+}
+
+/* 紧凑竖屏舞台底板 + 环境光晕 + 渐进滚动边缘羽化 */
+html:root[data-liquid-compact="1"] .mac-stage-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--og-z-base);
+  pointer-events: none;
+  background: var(--og-mac-stage);
+}
+
+html:root[data-liquid-compact="1"][data-glass-native="1"][data-og-skin="glass"] .mac-stage-backdrop,
+html:root[data-liquid-compact="1"] .explorer-shell.has-shell-wallpaper .mac-stage-backdrop {
+  background: transparent;
+}
+
+html:root[data-liquid-compact="1"] .mac-ambient-wash {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--og-mac-hero-wash-h);
+  z-index: var(--og-z-base);
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 80% 76% at 24% 0%, color-mix(in srgb, var(--og-accent) 15%, transparent), transparent 72%),
+    radial-gradient(ellipse 68% 66% at 80% 0%, color-mix(in srgb, var(--og-info) 10%, transparent), transparent 74%);
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell.has-shell-wallpaper .mac-ambient-wash {
+  opacity: 0;
+}
+
+html:root[data-liquid-compact="1"] .mac-edge-fade-top {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(var(--og-safe-top) + var(--og-mac-edge-fade-top));
+  z-index: var(--og-mac-z-edge-fade);
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--og-mac-edge-fade) 84%, transparent) 0%,
+    color-mix(in srgb, var(--og-mac-edge-fade) 34%, transparent) 58%,
+    transparent 100%
+  );
+}
+
+html:root[data-liquid-compact="1"] .mac-edge-fade-bottom {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: calc(var(--og-safe-bottom) + var(--og-mac-edge-fade-bottom));
+  z-index: var(--og-mac-z-edge-fade);
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--og-mac-edge-fade) 62%, transparent) 0%,
+    transparent 100%
+  );
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell.has-shell-wallpaper :is(.mac-edge-fade-top, .mac-edge-fade-bottom),
+html:root[data-liquid-compact="1"][data-og-skin="glass"] :is(.mac-edge-fade-top, .mac-edge-fade-bottom) {
+  background: transparent;
+}
+
+/* ── ③ iOS 26 / Android 浮动顶部液态玻璃胶囊栏 ── */
+html:root[data-liquid-compact="1"] .ios-compact-topbar {
+  position: fixed;
+  top: calc(var(--og-safe-top) + var(--og-mac-ios-top-inset));
+  left: 0;
+  right: 0;
+  height: var(--og-mac-ios-top-h);
+  padding-inline: var(--og-space-3);
+  z-index: var(--og-mac-z-toolbar);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--og-space-2);
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+/* macOS 桌面拖窄至竖屏时：左侧精确避让原生红黄绿三灯（trafficLightPosition: x=20, y=31） */
+html:root[data-liquid-compact="1"] .ios-compact-topbar[data-mac-lights="1"] {
+  top: var(--og-mac-ios-top-inset);
+  padding-left: var(--og-mac-ios-lights-w);
+}
+
+html:root[data-liquid-compact="1"] :is(.ios-topbar-left, .ios-topbar-center, .ios-topbar-right) {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+html:root[data-liquid-compact="1"] .ios-topbar-center {
+  justify-content: center;
+}
+
+html:root[data-liquid-compact="1"] .ios-topbar-right {
+  justify-content: flex-end;
+}
+
+html:root[data-liquid-compact="1"] :is(.ios-pill-group, .ios-title-pill) {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--og-geo-xs);
+  min-width: var(--og-mac-ios-pill-h);
+  height: var(--og-mac-ios-pill-h);
+  padding: 0 var(--og-geo-xs);
+  border-radius: var(--og-radius-full);
+  background: var(--og-surface-2);
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow:
+    var(--og-mac-shadow-pill),
+    inset 0 1px 0 var(--og-mac-rim-top);
+  color: var(--og-content-1);
+  pointer-events: auto;
+  box-sizing: border-box;
+  transition:
+    background-color var(--og-dur-2) var(--og-mac-ease-apple),
+    transform var(--og-dur-2) var(--og-mac-ease-spring),
+    opacity var(--og-dur-2) var(--og-mac-ease-apple);
+}
+
+html:root[data-liquid-compact="1"][data-og-skin="glass"] :is(.ios-pill-group, .ios-title-pill) {
+  background: var(--og-fill-surface);
+  -webkit-backdrop-filter: var(--og-surface-blur);
+  backdrop-filter: var(--og-surface-blur);
+}
+
+/* 原生 AppKit / Android AGSL / Windows WebGL2 激活时，紧凑顶/底悬浮胶囊保持 0% 灰雾纯晶透底，
+   与 macOS 横屏顶栏 OH 胶囊同源；仅在底栏/顶栏胶囊上保留极轻无底色边缘虚化，
+   既柔和虚化从胶囊下方滚过的 DOM 文字（杜绝"全园待办"叠字），又完整保留底层真液态折射与菲涅尔棱边。 */
+html:root[data-liquid-compact="1"][data-glass-native="1"][data-og-skin="glass"] :is(
+  .ios-pill-group,
+  .ios-title-pill,
+  .explorer-shell > .ex-bbar #ex-bbar-tabs-btn,
+  .explorer-shell > .ex-bbar #ex-bbar-tabs-btn:hover,
+  .explorer-shell > .ex-bbar .ohx-capsule,
+  .explorer-shell > .ex-bbar .ohx-capsule:is(:hover, .is-hold, .is-open),
+  .explorer-shell > .ex-bbar #ex-bbar-onego-btn,
+  .explorer-shell > .ex-bbar #ex-bbar-onego-btn:hover,
+  .explorer-shell .oneshot:not(.is-schedule),
+  .explorer-shell .oneshot.is-schedule:not(.is-collapsed) .oneshot-slots
+) {
+  background: transparent !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: var(--og-mac-blur-edge) !important;
+  backdrop-filter: var(--og-mac-blur-edge) !important;
+}
+
+/* 日程悬浮圆钮与快捷胶囊（全平台宽/窄屏通用）：纯晶透底 + 前景随当前壁纸明暗自适应高对比 */
+html:root[data-liquid-shell][data-glass-native="1"][data-og-skin="glass"] .explorer-shell :is(
+  .oneshot-schedule-toggle,
+  .schedule-dock,
+  .schedule-dock .og-btn
+) {
+  background: transparent !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  border-radius: var(--og-radius-full) !important;
+  color: var(--og-content-1) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html:root[data-liquid-compact="1"] .ios-pill-group :is(.og-iconbtn, .icon-btn) {
+  width: var(--og-mac-pill-h) !important;
+  height: var(--og-mac-pill-h) !important;
+  min-width: var(--og-mac-pill-h) !important;
+  min-height: var(--og-mac-pill-h) !important;
+  padding: 0 !important;
+  border-radius: var(--og-radius-full) !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--og-content-1);
+  box-shadow: none !important;
+}
+
+html:root[data-liquid-compact="1"] .ios-pill-group :is(.og-iconbtn, .icon-btn):hover {
+  background: var(--og-mac-item-hover) !important;
+}
+
+html:root[data-liquid-compact="1"] .ios-pill-group :is(.og-iconbtn, .icon-btn):active {
+  scale: 0.92;
+}
+
+html:root[data-liquid-compact="1"] .ios-title-pill {
+  max-width: 100%;
+  padding-inline: var(--og-space-3);
+  font-family: var(--og-mac-font-display);
+  font-size: var(--og-text-label);
+  font-weight: var(--og-weight-semibold);
+  letter-spacing: var(--og-tracking-title);
+  opacity: 0;
+  transform: translate3d(0, calc(var(--og-space-1) * -1), 0) scale(0.94);
+  pointer-events: none;
+}
+
+html:root[data-liquid-compact="1"] .ios-title-pill.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  pointer-events: auto;
+}
+
+html:root[data-liquid-compact="1"] .ios-title-pill > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── ④ 底部 iOS 26 / Android 悬浮三胶囊液态坞（[标签页] | [(OH) 搜索或问小OH] | [OneGO!]） ── */
+html:root[data-liquid-compact="1"] .explorer-shell > .ex-bbar {
+  position: fixed !important;
+  left: var(--og-mac-ios-dock-inset) !important;
+  right: var(--og-mac-ios-dock-inset) !important;
+  bottom: calc(var(--og-safe-bottom) + var(--og-mac-ios-dock-inset)) !important;
+  top: auto !important;
+  width: auto !important;
+  height: var(--og-mac-ios-dock-h) !important;
+  padding: 0 !important;
+  gap: var(--og-mac-ios-dock-gap) !important;
+  display: grid !important;
+  grid-template-columns: var(--og-mac-ios-dock-btn-w) minmax(0, 1fr) var(--og-mac-ios-dock-btn-w) !important;
+  align-items: center !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  pointer-events: none;
+  z-index: var(--og-mac-z-toolbar);
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell.is-simple > .ex-bbar {
+  display: flex !important;
+  justify-content: center !important;
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell > .ex-bbar .ex-bbar-center {
+  width: 100%;
+  min-width: 0;
+  pointer-events: none;
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell > .ex-bbar :is(#ex-bbar-tabs-btn, #ex-bbar-onego-btn) {
+  pointer-events: auto;
+  width: var(--og-mac-ios-dock-btn-w);
+  min-width: var(--og-mac-ios-dock-btn-w);
+  height: var(--og-mac-ios-dock-h);
+  min-height: var(--og-mac-ios-dock-h);
+  padding: 0 var(--og-space-1);
+  border-radius: var(--og-radius-full);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--og-geo-xs);
+  background: var(--og-surface-2);
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow:
+    var(--og-mac-shadow-pill),
+    inset 0 1px 0 var(--og-mac-rim-top);
+  color: var(--og-content-1);
+  box-sizing: border-box;
+  transition:
+    transform var(--og-dur-1) var(--og-mac-ease-spring),
+    background-color var(--og-dur-2) var(--og-mac-ease-apple);
+}
+
+/* 紧凑竖屏白板编辑浮条（.board-viewport-tools）：顶对齐永不截断「完成」退出钮；浏览态胶囊与暂存箱纯晶透底 */
+html:root[data-liquid-compact="1"] .board-viewport-tools {
+  justify-content: flex-start !important;
+  flex-wrap: nowrap !important;
+  max-height: calc(100dvh - var(--og-mac-ios-stage-top) - var(--og-mac-ios-stage-bottom) - var(--og-space-4)) !important;
+  gap: var(--og-space-1);
+  padding: var(--og-space-2);
+  border-radius: var(--og-mac-card-radius);
+}
+
+html:root[data-liquid-compact="1"] .board-viewport-tools > * {
+  flex-shrink: 0;
+}
+
+html:root[data-liquid-compact="1"] .board-viewport-tools:not(.is-browse) [data-coach="home-edit"] {
+  position: sticky;
+  top: 0;
+  z-index: var(--og-z-sticky);
+  border-radius: var(--og-radius-full);
+}
+
+html:root[data-liquid-compact="1"][data-glass-native="1"][data-og-skin="glass"] .board-viewport-tools.is-browse .og-btn--tonal,
+html:root[data-liquid-compact="1"][data-glass-native="1"][data-og-skin="glass"] .vault-anchor .vault-box-button {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--og-content-1) !important;
+}
+
+html:root[data-liquid-compact="1"][data-og-skin="glass"] .explorer-shell > .ex-bbar :is(#ex-bbar-tabs-btn, #ex-bbar-onego-btn) {
+  background: var(--og-fill-surface);
+  -webkit-backdrop-filter: var(--og-surface-blur);
+  backdrop-filter: var(--og-surface-blur);
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell > .ex-bbar :is(#ex-bbar-tabs-btn, #ex-bbar-onego-btn):active {
+  transform: scale(0.94);
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell > .ex-bbar .ex-bbar-label {
+  display: block !important;
+  font-size: var(--og-text-micro);
+  font-weight: var(--og-weight-medium);
+  line-height: 1;
+  color: inherit;
+  white-space: nowrap;
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell > .ex-bbar .workbench-wordmark {
+  display: none !important;
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell > .ex-bbar .ex-bbar-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell > .ex-bbar .ex-bbar-badge {
+  top: calc(var(--og-space-1) * -1);
+  right: calc(var(--og-space-2) * -1);
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell > .ex-bbar .ex-bbar-center .ohx-capsule {
+  pointer-events: auto;
+  height: var(--og-mac-ios-dock-h);
+  min-height: var(--og-mac-ios-dock-h);
+  border-radius: var(--og-radius-full);
+  padding-inline: var(--og-space-3);
+  background: var(--og-surface-2);
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow:
+    var(--og-mac-shadow-pill),
+    inset 0 1px 0 var(--og-mac-rim-top);
+  color: var(--og-content-1);
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell > .ex-bbar .ex-bbar-center .ohx-capsule:not(.is-open):not(.is-hold) :is(.ohx-mark-wrap, .harness-mark) {
+  margin-left: 0 !important;
+}
+
+html:root[data-liquid-compact="1"][data-og-skin="glass"] .explorer-shell > .ex-bbar .ex-bbar-center .ohx-capsule {
+  background: var(--og-fill-surface);
+  -webkit-backdrop-filter: var(--og-surface-blur);
+  backdrop-filter: var(--og-surface-blur);
+}
+
+/* ── ⑤ 紧凑悬浮 OneShot 液态胶囊坞 ── */
+html:root[data-liquid-compact="1"] .explorer-shell .oneshot:not(.is-schedule) {
+  bottom: calc(var(--og-safe-bottom) + var(--og-mac-ios-oneshot-bottom)) !important;
+  width: calc(100vw - var(--og-space-6)) !important;
+  max-width: var(--og-oneshot-max);
+  height: var(--og-mac-ios-oneshot-h);
+  padding: var(--og-geo-sm);
+  gap: var(--og-geo-xs);
+  border-radius: var(--og-radius-full);
+  background: var(--og-surface-2);
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow:
+    var(--og-mac-shadow-card),
+    inset 0 1px 0 var(--og-mac-rim-top);
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+
+html:root[data-liquid-compact="1"][data-og-skin="glass"] .explorer-shell .oneshot:not(.is-schedule) {
+  background: var(--og-fill-surface);
+  -webkit-backdrop-filter: var(--og-surface-blur);
+  backdrop-filter: var(--og-surface-blur);
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell .oneshot:not(.is-schedule) .oneshot-button,
+html:root[data-liquid-compact="1"] .explorer-shell .oneshot.is-schedule .oneshot-button {
+  height: 100% !important;
+  min-height: 0 !important;
+  padding-inline: var(--og-space-1) !important;
+  border-radius: var(--og-radius-full) !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--og-content-1) !important;
+  box-shadow: none !important;
+  font-size: var(--og-text-micro) !important;
+  font-weight: var(--og-weight-medium) !important;
+  gap: var(--og-geo-sm) !important;
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell .oneshot:not(.is-schedule) .oneshot-button:hover:not(:disabled),
+html:root[data-liquid-compact="1"] .explorer-shell .oneshot:not(.is-schedule) .oneshot-button:active:not(:disabled),
+html:root[data-liquid-compact="1"] .explorer-shell .oneshot.is-schedule .oneshot-button:hover:not(:disabled),
+html:root[data-liquid-compact="1"] .explorer-shell .oneshot.is-schedule .oneshot-button:active:not(:disabled) {
+  background: var(--og-mac-item-hover) !important;
+  translate: 0 0;
+}
+
+html:root[data-liquid-compact="1"].is-schedule-page .explorer-shell .oneshot.is-schedule {
+  bottom: calc(var(--og-safe-bottom) + var(--og-mac-ios-oneshot-bottom) + var(--oneshot-drag, 0px)) !important;
+}
+
+/* 日程页展开后的「快捷」液态胶囊：与普通页 OneShot 严格同款全圆角胶囊，绝不露尖角白块 */
+html:root[data-liquid-compact="1"].is-schedule-page .explorer-shell .oneshot.is-schedule:not(.is-collapsed) .oneshot-slots {
+  height: var(--og-mac-ios-oneshot-h);
+  padding: var(--og-geo-sm);
+  gap: var(--og-geo-xs);
+  border-radius: var(--og-radius-full);
+  background: var(--og-surface-2);
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow:
+    var(--og-mac-shadow-card),
+    inset 0 1px 0 var(--og-mac-rim-top);
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+
+html:root[data-liquid-compact="1"][data-og-skin="glass"].is-schedule-page .explorer-shell .oneshot.is-schedule:not(.is-collapsed) .oneshot-slots {
+  background: var(--og-fill-surface);
+  -webkit-backdrop-filter: var(--og-surface-blur);
+  backdrop-filter: var(--og-surface-blur);
+}
+
+html:root[data-liquid-compact="1"].is-schedule-page .explorer-shell .oneshot.is-schedule.is-collapsed .oneshot-slots {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ── ⑥ 紧凑竖屏主内容舞台与安全留白 ── */
+html:root[data-liquid-compact="1"] .explorer-shell.is-liquid-compact > .explorer-content,
+html:root[data-liquid-compact="1"] .explorer-shell.is-liquid-compact > .explorer-content:not(.is-home-canvas):not(.is-onepage-canvas) {
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  width: 100% !important;
+  max-width: none !important;
+  padding: calc(var(--og-safe-top) + var(--og-mac-ios-stage-top)) 0 calc(var(--og-safe-bottom) + var(--og-mac-ios-stage-bottom)) !important;
+  box-sizing: border-box;
+}
+
+html:root[data-liquid-compact="1"][data-mobile-navigation="side"] .explorer-shell.is-liquid-compact > .explorer-content,
+html:root[data-liquid-compact="1"] .explorer-shell.is-liquid-compact.is-simple > .explorer-content {
+  padding-bottom: calc(var(--og-safe-bottom) + var(--og-mac-ios-stage-bottom-simple)) !important;
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell.is-liquid-compact:not(.is-simple) .explorer-panel[data-tab-page]:not(.is-home-canvas):not(.is-onepage-canvas):not([data-tab-page="schedule"]) {
+  padding: var(--og-space-1) var(--og-space-3) var(--og-space-4) !important;
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell.is-liquid-compact .og-page {
+  --og-page-pad-x: 0px;
+}
+
+html:root[data-liquid-compact="1"] .explorer-shell.is-liquid-compact .home-tab.home-free {
+  padding: var(--og-space-2) var(--og-space-3) var(--og-space-4);
+}
+
+html:root[data-liquid-compact="1"].is-schedule-page .explorer-shell.is-liquid-compact {
+  --og-c-schedule-chrome-bottom: calc(var(--og-mac-ios-dock-h) + var(--og-mac-ios-dock-inset) * 2 + var(--og-safe-bottom));
+  --og-c-schedule-dock-bottom: calc(var(--og-mac-ios-oneshot-h) + var(--og-space-5));
+}
+
+html:root[data-liquid-compact="1"].is-schedule-page .explorer-shell.is-liquid-compact > .explorer-content {
+  padding: calc(var(--og-safe-top) + var(--og-mac-ios-stage-top)) 0 var(--og-c-schedule-chrome-bottom) !important;
+}
+
+html:root[data-liquid-compact="1"].is-schedule-page .explorer-panel:has(.schedule-workspace) {
+  padding: 0 var(--og-space-2) !important;
+}
+
+html:root[data-liquid-compact="1"].is-schedule-page .schedule-workspace > .schedule-stage {
+  border-radius: var(--og-mac-card-radius);
+  border: 1px solid var(--og-mac-rim-stroke);
+  overflow: hidden;
+}
+
+/* 紧凑竖屏课表：玻璃皮肤下撤掉不透明实心白板，与横屏 macOS Tahoe 一致呈现通透液态玻璃与清晰课块 */
+html:root[data-liquid-compact="1"][data-og-skin="glass"].is-schedule-page .schedule-workspace > .schedule-stage {
+  background: var(--og-fill-reading);
+  -webkit-backdrop-filter: var(--og-reading-blur);
+  backdrop-filter: var(--og-reading-blur);
+}
+
+html:root[data-liquid-compact="1"][data-og-skin="glass"].is-schedule-page :is(.schedule-timeline, .schedule-week, .schedule-day-head) {
+  background: transparent !important;
+}
+
+html:root[data-liquid-compact="1"][data-og-skin="glass"].is-schedule-page .schedule-day-head {
+  border-bottom-color: var(--og-mac-rim-stroke);
+}
+
+html:root[data-liquid-compact="1"].is-schedule-page .schedule-dock {
+  border-radius: var(--og-radius-full);
+}
+
+html:root[data-liquid-compact="1"].is-schedule-page .schedule-dock .og-btn {
+  border-radius: var(--og-radius-full);
+}
+
+html:root[data-liquid-compact="1"].is-schedule-page .mac-edge-fade-bottom {
+  display: none;
+}
+
+/* ── ⑦ iOS 26 / Android 15 悬浮大圆角液态抽屉与系统设置浮窗 ── */
+html:root[data-liquid-compact="1"] :is(.ex-sheet, .dock-panel, .vault-manager, .og-sheet) {
+  border-radius: var(--og-mac-ios-sheet-radius) var(--og-mac-ios-sheet-radius) 0 0;
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow: var(--og-mac-shadow-sidebar);
+}
+
+html:root[data-liquid-compact="1"] .ex-sheet.ex-pop {
+  border-radius: var(--og-mac-ios-sheet-radius);
+}
+
+/* 紧凑竖屏系统设置：iOS 26 pageSheet 圆角浮窗（顶让位清晰避开红绿灯与刘海，玻璃皮肤通透毛玻璃，分组卡对齐桌面设置） */
+html:root[data-liquid-compact="1"] .settings-mask {
+  z-index: var(--og-z-overlay) !important;
+  padding: calc(var(--og-safe-top) + var(--og-mac-ios-top-h) + var(--og-space-2)) 0 0 !important;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--og-mac-scrim);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html:root[data-liquid-compact="1"] .settings-panel {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--og-mac-ios-sheet-radius) var(--og-mac-ios-sheet-radius) 0 0;
+  border: 1px solid var(--og-mac-rim-stroke);
+  border-bottom: 0;
+  background: var(--og-surface-2);
+  box-shadow:
+    var(--og-mac-shadow-sidebar),
+    inset 0 1px 0 var(--og-mac-rim-top);
+  overflow: hidden;
+}
+
+html:root[data-liquid-compact="1"] .settings-panel::before {
+  content: "";
+  position: absolute;
+  top: var(--og-space-2);
+  left: 50%;
+  transform: translateX(-50%);
+  width: var(--og-mac-ios-grabber-w);
+  height: var(--og-mac-ios-grabber-h);
+  border-radius: var(--og-radius-full);
+  background: var(--og-line-3);
+  pointer-events: none;
+  z-index: var(--og-z-sticky);
+}
+
+/* 遵循 dev3 经验（compatibility.css + 2b8f5eea）：
+   紧凑竖屏设置页占满视口，不做全屏 36px 实时模糊，也不允许面板内十几张 .og-settings/.og-card
+   与按钮各自重开嵌套 backdrop-filter——这是导致设置页在移动端严重掉帧的直接根因。 */
+html:root[data-liquid-compact="1"][data-og-skin="glass"] .settings-panel {
+  background: var(--og-menu-fill);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html:root[data-og-skin="glass"] :is(.settings-panel, .ex-sheet, .dock-panel, .vault-manager, .og-sheet, .og-panel) :is(
+  .og-surface:not(.og-surface--overlay),
+  .og-card,
+  .og-settings,
+  .segmented,
+  .seg-track,
+  .search-box,
+  .og-btn--outline,
+  .task-entry,
+  .og-select
+) {
+  --og-c-surface-blur: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html:root[data-liquid-compact="1"] .settings-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--og-space-1);
+  padding: calc(var(--og-space-4) + var(--og-space-1)) var(--og-space-2) var(--og-space-2);
+  min-height: 0;
+  background: var(--og-surface-1);
+  border-bottom: 1px solid var(--og-mac-rim-stroke);
+}
+
+html:root[data-liquid-compact="1"][data-og-skin="glass"] .settings-head {
+  background: transparent;
+}
+
+html:root[data-liquid-compact="1"] .settings-head .settings-seg {
+  display: flex;
+  align-items: center;
+  gap: var(--og-space-0);
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--og-mac-seg-pad);
+  border-radius: var(--og-radius-full);
+  background: linear-gradient(var(--og-mac-track), var(--og-mac-track)), var(--og-surface-1);
+  border: 1px solid var(--og-mac-rim-stroke);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+html:root[data-liquid-compact="1"] .settings-head .settings-seg::-webkit-scrollbar {
+  display: none;
+}
+
+html:root[data-liquid-compact="1"] .settings-head .settings-seg-item {
+  flex: 1 0 auto;
+  justify-content: center;
+  gap: var(--og-space-0);
+  min-height: var(--og-mac-seg-h);
+  height: var(--og-mac-seg-h);
+  padding: 0 var(--og-space-1);
+  border-radius: var(--og-radius-full);
+  font-size: var(--og-text-micro);
+  font-weight: var(--og-weight-medium);
+  white-space: nowrap;
+}
+
+html:root[data-liquid-compact="1"] .settings-head .settings-seg-item.is-active {
+  background: linear-gradient(var(--og-mac-item-active), var(--og-mac-item-active)), var(--og-surface-1);
+  color: var(--og-content-1);
+  box-shadow:
+    var(--og-mac-shadow-item),
+    inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+html:root[data-liquid-compact="1"] .settings-head > .og-iconbtn {
+  width: var(--og-ctl-h-sm);
+  height: var(--og-ctl-h-sm);
+  min-width: var(--og-ctl-h-sm);
+  min-height: var(--og-ctl-h-sm);
+  border-radius: var(--og-radius-full);
+  background: var(--og-mac-track);
+  border-color: var(--og-mac-rim-stroke);
+  box-shadow: inset 0 1px 0 var(--og-mac-rim-edge);
+}
+
+html:root[data-liquid-compact="1"] .settings-head > .og-iconbtn:hover {
+  background: var(--og-mac-item-hover);
+}
+
+html:root[data-liquid-compact="1"] .explorer-settings-body {
+  padding: 0;
+  background: transparent;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+html:root[data-liquid-compact="1"] .workbench-settings {
+  padding: var(--og-space-3) var(--og-space-4) calc(var(--og-space-7) + var(--og-safe-bottom));
+  background: transparent;
+}
+
+html:root[data-liquid-compact="1"] .explorer-settings-body.workbench-plugin-settings {
+  padding: var(--og-space-3) var(--og-space-4) calc(var(--og-space-7) + var(--og-safe-bottom));
+  background: transparent;
+}
+
+html:root[data-liquid-compact="1"] .workbench-settings-phone-nav {
+  margin-bottom: var(--og-space-3);
+}
+
+html:root[data-liquid-compact="1"] .workbench-settings-phone-nav .og-select {
+  border-radius: var(--og-mac-control-radius);
+  border-color: var(--og-mac-rim-stroke);
+}
+
+html:root[data-liquid-compact="1"][data-og-skin="glass"] .workbench-settings-phone-nav .og-select {
+  background: var(--og-fill-surface);
+}
+
+html:root[data-liquid-compact="1"] .workbench-settings-content {
+  padding: 0;
+  background: transparent;
+}
+
+html:root[data-liquid-compact="1"] .settings-panel :is(.og-settings, .og-card) {
+  border-radius: var(--og-mac-card-radius);
+  background: var(--og-surface-1);
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow: var(--og-elev-1);
+  overflow: hidden;
+}
+
+html:root[data-liquid-compact="1"][data-og-skin="glass"] .settings-panel :is(.og-settings, .og-card) {
+  background: var(--og-surface-1);
+  box-shadow: var(--og-elev-1);
+  --og-c-surface-blur: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html:root[data-liquid-compact="1"] .settings-panel .og-settings-row {
+  padding: var(--og-space-3) var(--og-space-4);
+}
+
+html:root[data-liquid-compact="1"] .settings-panel .og-settings-row + .og-settings-row {
+  border-top: 1px solid var(--og-mac-rim-stroke);
+}
+
+/* 紧凑竖屏下所有皮肤统一 4 阶圆角（卡片 xl / 控件 control / 胶囊与浮钮 full / 抽屉 sheet），
+   不再出现仅玻璃生效或相邻控件 8px/12px/14px/24px 混杂的参差观感。 */
+html:root[data-liquid-compact="1"] :is(
+  .og-card,
+  .og-settings,
+  .og-banner,
+  .free-item:not(.is-note):not([data-widget="text"]),
+  .learn-course-card,
+  .og-pagehead,
+  .tasks-pane-head,
+  .task-stat,
+  .task-entry,
+  .notice-strip,
+  .thos-note,
+  .card,
+  .list,
+  .stat-card,
+  .schedule-workspace > .schedule-stage
+) {
+  border-radius: var(--og-radius-card);
+  border-color: var(--og-mac-rim-stroke);
+}
+
+html:root[data-liquid-compact="1"] :is(
+  .og-btn:not(.og-iconbtn):not(.oneshot-button),
+  .og-input,
+  .og-select,
+  .og-select > .og-input,
+  .search-box,
+  .thos-search,
+  .hw-filter-select > .og-input,
+  .workbench-settings-phone-nav .og-select,
+  .og-tabs--segmented,
+  .og-segment,
+  .segmented,
+  .seg-track
+) {
+  border-radius: var(--og-radius-control);
+}
+
+/* 紧凑竖屏分段条统一 Tahoe 质感：同心内胶囊 + 清晰高亮滑块，与桌面端对齐 */
+html:root[data-liquid-compact="1"] :is(.og-tabs--segmented, .og-segment, .segmented, .seg-track) {
+  /* 量到滑块后，旧分段条从这个令牌取字色。以实体面托住两层染色，避免壁纸改变文字反差。 */
+  --og-segment-active: var(--og-surface-1);
+  --og-segment-active-ink: var(--og-content-1);
+  padding: var(--og-geo-xs);
+  gap: var(--og-geo-xs);
+  background: linear-gradient(var(--og-mac-track), var(--og-mac-track)), var(--og-surface-1);
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow: var(--og-mac-inset-shadow);
+}
+
+html:root[data-liquid-compact="1"] :is(
+  .og-tabs--segmented .og-tab,
+  .og-tabs--segmented .og-tabs-indicator,
+  .og-segment-item,
+  .og-segment-indicator,
+  .segmented button,
+  .segmented .seg-pill
+) {
+  border-radius: calc(var(--og-radius-control) - var(--og-geo-xs) - var(--og-geo-hairline));
+}
+
+html:root[data-liquid-compact="1"] :is(
+  .og-tabs--segmented .og-tabs-indicator,
+  .og-segment-indicator,
+  .og-segment-item.is-active,
+  .segmented .seg-pill,
+  .segmented:not(:has(.seg-pill.is-ready)) button.is-active
+) {
+  background: linear-gradient(var(--og-mac-thumb), var(--og-mac-thumb)), var(--og-segment-active);
+  color: var(--og-segment-active-ink);
+  box-shadow:
+    var(--og-mac-shadow-item),
+    inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+html:root[data-liquid-compact="1"] :is(
+  .og-tabs--segmented .og-tab.is-active,
+  .og-segment-item.is-active,
+  .segmented button.is-active
+) {
+  color: var(--og-segment-active-ink);
+  font-weight: var(--og-weight-semibold);
+}
+
+/* 紧凑竖屏浮动按钮（强制刷新 / 回顶 / 暂存箱 / 白板浮钮）：统一正圆胶囊，确保在实用与极简模式均清晰可见 */
+html:root[data-liquid-compact="1"] :is(
+  .hard-refresh-fab,
+  .top-fab,
+  .free-fab,
+  .board-fab,
+  .vault-anchor .vault-box-button
+) {
+  border-radius: var(--og-radius-full);
+  background: var(--og-surface-1);
+  color: var(--og-content-1);
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow:
+    var(--og-mac-shadow-pill),
+    inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+html:root[data-liquid-compact="1"][data-og-skin="glass"] :is(
+  .hard-refresh-fab,
+  .top-fab,
+  .free-fab,
+  .board-fab,
+  .vault-anchor .vault-box-button
+) {
+  background: var(--og-fill-surface);
+  -webkit-backdrop-filter: var(--og-surface-blur);
+  backdrop-filter: var(--og-surface-blur);
+}
+
+html:root[data-liquid-compact="1"] :is(.og-modal, .home-modal, .og-menu, .og-popover, .ex-ctxmenu, .explorer-ctxmenu) {
+  border-radius: var(--og-radius-xl);
+}
+
+/* ── ⑧ Windows 11 桌面液态玻璃壳专属调校（Fluent 字体 + 品牌侧栏头 + 细腻滚动条） ── */
+html:root[data-win-shell="liquid"] {
+  font-family: var(--og-win-font-text);
+}
+
+html:root[data-win-shell="liquid"] :is(h1, h2, h3, .og-pagehead-title, .mac-sidebar-brand-preview, .ios-title-pill) {
+  font-family: var(--og-win-font-display);
+}
+
+html:root[data-win-shell="liquid"]:not(.is-phone) .mac-sidebar-head {
+  padding-left: var(--og-space-4);
+}
+
+html:root[data-win-shell="liquid"]:not(.is-phone) .mac-sidebar-brand-preview {
+  font-weight: var(--og-weight-bold);
+  letter-spacing: var(--og-tracking-title);
+  opacity: 0.94;
+}
+
+/* ── ⑨ Android 原生触感与 120Hz 滚动优化 ── */
+html:root[data-android-shell="liquid"] {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: contain;
+}
+
+/* Android 横屏平板（命中 data-mac-shell="tahoe"）同样禁止对全屏设置窗施加重度 36px 模糊 */
+html:root[data-android-shell="liquid"][data-og-skin="glass"] :is(
+  .settings-panel,
+  .settings-panel.is-desktop,
+  .settings-panel.is-desktop:has(> .explorer-settings-body:not(.workbench-plugin-settings))
+) {
+  background: var(--og-menu-fill);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html:root[data-android-shell="liquid"][data-og-skin="glass"] :is(
+  .ex-sheet,
+  .dock-panel,
+  .og-panel
+) {
+  -webkit-backdrop-filter: var(--og-overlay-blur);
+  backdrop-filter: var(--og-overlay-blur);
+}
+
+html:root[data-android-shell="liquid"] :is(.ios-pill-group, .ex-bbar-btn, .ohx-capsule, .oneshot-button) {
+  touch-action: manipulation;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:root[data-liquid-compact="1"] :is(
+    .ios-pill-group,
+    .ios-title-pill,
+    #ex-bbar-tabs-btn,
+    #ex-bbar-onego-btn,
+    .oneshot-button
+  ) {
+    transition: none !important;
+  }
+}

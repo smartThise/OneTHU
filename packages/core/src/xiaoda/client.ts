@@ -409,24 +409,37 @@ export class XiaodaClient {
     return this.user;
   }
 
-  /** 业务 GET（token 头；code 2001/token 无效 → XiaodaAuthRequiredError） */
-  private async apiGet<T>(path: string, params?: Record<string, string | number | undefined>): Promise<T> {
+  /** 业务 GET（token / env / lang 头与官网对齐；code 2001/2002/token 无效 → XiaodaAuthRequiredError） */
+  private async apiGet<T>(
+    path: string,
+    params?: Record<string, string | number | boolean | undefined>,
+    opts: { keepEmptyParams?: boolean } = {},
+  ): Promise<T> {
     if (!this.token) throw new XiaodaAuthRequiredError("未登录（无 token）");
     const qs = params
       ? "?" +
         new URLSearchParams(
           Object.entries(params)
-            .filter(([, v]) => v !== undefined && v !== "")
+            .filter(([, v]) => v !== undefined && (opts.keepEmptyParams || v !== ""))
             .map(([k, v]) => [k, String(v)] as [string, string]),
         ).toString()
       : "";
-    const res = await this.fetchLike(`${XIAODA_BASE}${path}${qs}`, { headers: { token: this.token } });
+    const res = await this.fetchLike(`${XIAODA_BASE}${path}${qs}`, {
+      headers: {
+        token: this.token,
+        env: "prod",
+        lang: "zh",
+        "User-Agent": DEFAULT_USER_AGENT,
+      },
+    });
     const text = await res.text();
     const j = safeJson(text);
     if (!res.ok && j.code === undefined) throw new XiaodaApiError(res.status, text.slice(0, 160));
     if (j.code === 0) return (j.data ?? (null as unknown)) as T;
     const msg = typeof j.message === "string" ? j.message : text.slice(0, 160);
-    if (j.code === 2001 || /token 无效|token 为空/.test(msg)) throw new XiaodaAuthRequiredError(msg);
+    if (j.code === 2001 || j.code === 2002 || /token 无效|token 为空/.test(msg)) {
+      throw new XiaodaAuthRequiredError(msg);
+    }
     throw new XiaodaApiError(typeof j.code === "number" ? j.code : res.status, msg);
   }
 
@@ -465,35 +478,123 @@ export class XiaodaClient {
   }
 
   async conversationPage(pageNum = 1, pageSize = 10): Promise<PageEnvelope<XiaodaConversation>> {
-    return this.apiGet<PageEnvelope<XiaodaConversation>>("/api/conversation/page", { pageNum, pageSize });
+    // 官网前端传 currentPage + pageSize；同时保留 pageNum 兼容旧参数名
+    return this.apiGet<PageEnvelope<XiaodaConversation>>("/api/conversation/page", {
+      currentPage: pageNum,
+      pageNum,
+      pageSize,
+    });
   }
 
   /**
-   * 读某对话的历史消息（GET /api/chats/list?convId=…，按时间顺序返回）。
-   * 实测要点：**必须带 convId**，否则服务端回 "The system is busy"（那是缺参的伪装错误）。
-   * 用于「接着历史对话继续聊」：载入消息 → 沿用同一 convId 再 POST /api/chats/ 即可。
+   * 读某对话的历史消息（GET /api/chats/list?convId=…&limit=50&id=&isHistoryList=true，按时间正序返回）。
+   * 2026-11 官网协议升级要点：
+   *  - 必须传 `isHistoryList=true` 与 `limit=50`（仅传 convId 会导致后端返回空列表）；
+   *  - 支持基于末条 `id` 向前翻页（最多拉取 4 页 = 200 条）与 64 位雪花 ID 无损排序；
+   *  - 兼容 QUICK_FUN_CARD (chatType=3)、BS_WORKFLOW (chatType=4) 与 ocrContent 文本提取。
    */
   async conversationMessages(convId: string): Promise<XiaodaChatMessage[]> {
-    const list = await this.apiGet<unknown[]>("/api/chats/list", { convId });
-    const out: XiaodaChatMessage[] = [];
-    for (const raw of Array.isArray(list) ? list : []) {
-      const m = raw as Record<string, unknown>;
-      const av = (m.agentVO ?? {}) as Record<string, unknown>;
-      const str = (v: unknown): string => (typeof v === "string" ? v : "");
+    const LIMIT = 50;
+    const MAX_PAGES = 4;
+    const rawItems: Record<string, unknown>[] = [];
+    const seenIds = new Set<string>();
+    let cursor = "";
+
+    const extractList = (payload: unknown): Record<string, unknown>[] => {
+      if (Array.isArray(payload)) return payload as Record<string, unknown>[];
+      if (payload && typeof payload === "object") {
+        const obj = payload as Record<string, unknown>;
+        for (const k of ["dataList", "list", "records", "messages", "chats"]) {
+          if (Array.isArray(obj[k])) return obj[k] as Record<string, unknown>[];
+        }
+      }
+      return [];
+    };
+
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const data = await this.apiGet<unknown>(
+        "/api/chats/list",
+        { convId, limit: LIMIT, id: cursor, isHistoryList: true },
+        { keepEmptyParams: true },
+      );
+      const batch = extractList(data);
+      if (batch.length === 0) break;
+      let added = 0;
+      for (const item of batch) {
+        if (!item || typeof item !== "object") continue;
+        const idKey = String((item as Record<string, unknown>).id ?? "");
+        if (idKey && seenIds.has(idKey)) continue;
+        if (idKey) seenIds.add(idKey);
+        rawItems.push(item as Record<string, unknown>);
+        added++;
+      }
+      if (batch.length < LIMIT || added === 0) break;
+      const lastId = String((batch[batch.length - 1] as Record<string, unknown>)?.id ?? "");
+      if (!lastId || lastId === cursor) break;
+      cursor = lastId;
+    }
+
+    const str = (v: unknown): string => (typeof v === "string" ? v : "");
+    const extractContent = (m: Record<string, unknown>): string => {
+      let c = str(m.content);
+      const chatType = typeof m.chatType === "number" ? m.chatType : Number(m.chatType ?? 0);
+      if (chatType === 3 && c) {
+        const j = safeJson(c);
+        if (typeof j.content === "string") c = j.content;
+      } else if (chatType === 4 && c) {
+        const j = safeJson(c);
+        const events = Array.isArray(j.events) ? (j.events as Record<string, unknown>[]) : [];
+        const pieces = events
+          .map((ev) => (typeof ev?.content === "string" ? ev.content : typeof ev?.text === "string" ? ev.text : ""))
+          .filter(Boolean);
+        if (pieces.length > 0) c = pieces.join("\n");
+      }
+      if (!c.trim()) {
+        const ocr = str(m.ocrContent);
+        if (ocr.trim()) c = ocr;
+      }
+      return c.replace(/<soda_tool>[\s\S]*?<\/soda_tool>/g, "").trim();
+    };
+
+    const parseRole = (v: unknown): "user" | "assistant" => {
+      if (v === 1 || v === "1" || v === "user") return "user";
+      return "assistant";
+    };
+
+    const out: Array<XiaodaChatMessage & { _idx: number }> = [];
+    for (let i = 0; i < rawItems.length; i++) {
+      const m = rawItems[i]!;
+      const av = (m.agentVO ?? m.agentVo ?? {}) as Record<string, unknown>;
       out.push({
         id: String(m.id ?? ""),
-        role: m.role === 1 ? "user" : "assistant",
-        content: str(m.content),
+        role: parseRole(m.role),
+        content: extractContent(m),
         thinkContent: str(m.thinkContent),
-        agentId: str(av.agentId),
+        agentId: str(av.agentId || av.uniqueId || m.agentId),
         agentName: str(av.name),
         agentIcon: str(av.icon),
+        _idx: i,
       });
     }
-    /* 服务端按 id **递减**返回（新的在前，2026-10-15 实测：同一轮的 AI 回答排在我的提问之前），
-       界面要的是时间正序，故按 id 升序重排——否则会显示成「它的回答在我的话上方」。 */
-    out.sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0));
-    return out.filter((m) => m.content.trim() !== "" || m.thinkContent.trim() !== "");
+
+    /* 服务端按 id 递减返回（新的在前）；雪花 ID 为 19 位整数（超 Number.MAX_SAFE_INTEGER），
+       必须用纯数字串长度 + 字典序无损比较，杜绝 IEEE-754 精度丢失导致同轮消息错序。 */
+    const cmpSnowflake = (a: string, b: string): number => {
+      if (/^\d+$/.test(a) && /^\d+$/.test(b)) {
+        return a.length !== b.length ? a.length - b.length : a < b ? -1 : a > b ? 1 : 0;
+      }
+      return 0;
+    };
+    out.sort((a, b) => {
+      const c = cmpSnowflake(a.id, b.id);
+      return c !== 0 ? c : b._idx - a._idx;
+    });
+
+    const filtered = out
+      .filter((m) => m.content.trim() !== "" || m.thinkContent.trim() !== "")
+      .map(({ _idx: _drop, ...msg }) => msg);
+    this.log(`xiaoda chats/list convId=${convId.slice(0, 12)} raw=${rawItems.length} kept=${filtered.length}`);
+    return filtered;
   }
 
   async customModels(): Promise<XiaodaModel[]> {

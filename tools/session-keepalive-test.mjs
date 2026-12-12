@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
+import ts from 'typescript';
 import { createSessionKeepalive } from '../apps/desktop/src/lib/reload.ts';
 
 function fixture(overrides = {}) {
@@ -111,6 +112,44 @@ test('the main-window installer covers desktop and mobile foreground events', as
     assert(source.includes(`addEventListener("${event}", tick)`));
   }
   assert(source.includes('if (keepaliveInstalled) return;'));
-  assert.match(source, /ensure: async \(\) => \{\s*if \(!await infoLib\.libEnsureSession\(\)\) return false;\s*return clients\.learn\.resume\(\);/);
-  assert(source.includes('publish: clients.publishUniversitySession'));
+  assert(source.includes('ensure: infoLib.libEnsureSession'));
+  assert(source.includes('ensure: () => clients.learn.resume()'));
+  assert.match(source, /await checkInfo\(\)[\s\S]*?KEEPALIVE verified and published[\s\S]*?checkLearn\(\)/);
+  assert(source.includes('document.visibilityState === "hidden" && !shared.usesSharedRuntime()'));
+  assert(source.includes('shared.usesSharedRuntime() ? clients.publishUniversitySessionForGateway() : clients.publishUniversitySession()'));
+});
+
+test('an unavailable Info probe or failed gateway handoff still checks Learn', async () => {
+  const raw = await readFile(new URL('../apps/desktop/src/lib/reload.ts', import.meta.url), 'utf8');
+  const source = raw.replaceAll('export ', '')
+    .replaceAll('import("./clients.js")', 'Promise.resolve(clients)')
+    .replaceAll('import("./infoLib.js")', 'Promise.resolve(infoLib)')
+    .replaceAll('import("./sharedRuntime.js")', 'Promise.resolve(shared)');
+  const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  for (const stage of ['probe', 'handoff']) {
+    const calls = [];
+    let complete;
+    const learned = new Promise(resolve => { complete = resolve; });
+    const error = Object.assign(new Error('fixture unavailable'), { code: 'AUTH_PROBE_UNAVAILABLE' });
+    const clients = {
+      session: { username: 'fixture', fingerprint: 'test-device', state: 'ready' },
+      persist: async () => { calls.push('persist'); },
+      publishUniversitySessionForGateway: async () => { throw error; },
+      publishUniversitySession: async () => { calls.push('learn-publish'); complete(); },
+      learn: { resume: async () => { calls.push('learn-probe'); return true; } },
+      logLine: async line => { calls.push(line); },
+    };
+    const deps = {
+      clients, infoLib: { libLoginPending: () => false, libEnsureSession: async () => {
+        if (stage === 'probe') throw error;
+        return true;
+      } },
+      shared: { usesSharedRuntime: () => true },
+      window: { addEventListener() {} }, document: { addEventListener() {} }, setInterval() {},
+    };
+    new Function(...Object.keys(deps), `${js};installKeepalive();`)(...Object.values(deps));
+    await learned;
+    assert(calls.includes('KEEPALIVE info AUTH_PROBE_UNAVAILABLE'));
+    assert.deepEqual(calls.slice(-3), ['learn-probe', 'persist', 'learn-publish']);
+  }
 });

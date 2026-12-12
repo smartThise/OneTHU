@@ -148,9 +148,10 @@ function abortable(promise, signal) {
  * authorizeHost is a synchronous lookup of the current service registry, never
  * a discovery or network operation. Dynamic authorization is checked on every
  * issue, including cache hits and completion of asynchronous key generation. */
-export async function createCertificateAuthority({ directory, allowedHosts, authorizeHost, maxCachedCertificates = 64 } = {}) {
+export async function createCertificateAuthority({ directory, allowedHosts, authorizeHost, authorizeCustomHost, maxCachedCertificates = 64 } = {}) {
   if (typeof directory !== 'string' || !directory || !Array.isArray(allowedHosts) || !allowedHosts.length || allowedHosts.length > 256 ||
       authorizeHost !== undefined && typeof authorizeHost !== 'function' ||
+      authorizeCustomHost !== undefined && typeof authorizeCustomHost !== 'function' ||
       !Number.isSafeInteger(maxCachedCertificates) || maxCachedCertificates < 1 || maxCachedCertificates > 256) throw failure('GATEWAY_CERTIFICATE_CONFIG_INVALID');
   const allowed = new Set(allowedHosts.map(hostname));
   const location = resolve(directory);
@@ -167,7 +168,14 @@ export async function createCertificateAuthority({ directory, allowedHosts, auth
     hostname(host);
     if (allowed.has(host)) return;
     let authorized = false;
-    if (authorizeHost && host.endsWith('.tsinghua.edu.cn') && !IDENTITY_HOSTS.has(host)) {
+    if (authorizeCustomHost && !IDENTITY_HOSTS.has(host) && host !== 'localhost' && !host.endsWith('.localhost')) {
+      try {
+        const result = authorizeCustomHost(host);
+        authorized = result === true;
+        if (result && typeof result.then === 'function') void Promise.resolve(result).catch(() => {});
+      } catch { /* Custom host lookup failures never authorize issuance. */ }
+    }
+    if (!authorized && authorizeHost && host.endsWith('.tsinghua.edu.cn') && !IDENTITY_HOSTS.has(host)) {
       try {
         const result = authorizeHost(host);
         authorized = result === true;
@@ -222,6 +230,7 @@ export async function createCertificateAuthority({ directory, allowedHosts, auth
       assertAuthorized(host);
       return value;
     },
+    evict(host) { cache.delete(host); },
     status: () => ({ certificatePath: identity.certificatePath, fingerprint: identity.fingerprint,
       expiresAt: identity.parsed.notAfter.toISOString(), cachedCertificates: cache.size, pendingCertificates: pending.size }),
   });

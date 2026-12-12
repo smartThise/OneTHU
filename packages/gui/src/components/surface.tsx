@@ -1,7 +1,6 @@
 /* OneGUI · 面与卡：唯一的"块"入口（面阶/浮起/圆角/内边距全是枚举） */
 import type { ReactNode } from "react";
-import { pickDataAttrs } from "./kit.js";
-import { cx, one, scopeProps, type OneBase } from "./kit.js";
+import { baseDomProps, cx, one, type OneBase } from "./kit.js";
 
 export type SurfacePad = "none" | "sm" | "md" | "lg" | "xl";
 export type SurfaceRadius = "none" | "sm" | "md" | "lg" | "xl" | "2xl";
@@ -30,7 +29,6 @@ export interface SurfaceProps extends OneBase {
   as?: SurfaceTag;
   role?: string;
   tabIndex?: number;
-  "aria-label"?: string;
   onClick?: (e: React.MouseEvent<HTMLElement>) => void;
   onMouseDown?: (e: React.MouseEvent<HTMLElement>) => void;
   onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void;
@@ -43,7 +41,7 @@ export function surfaceClass(p: SurfaceProps): string {
   return one("surface")
     .variant(shape)
     .variant(p.elevation ? `e${p.elevation}` : undefined)
-    .variant(p.radius && p.radius !== "lg" ? `r-${p.radius}` : undefined)
+    .variant(p.radius ? `r-${p.radius}` : undefined)
     .variant(p.pad && p.pad !== "none" ? `p-${p.pad}` : undefined)
     .state("selected", p.selected)
     .state("disabled", p.disabled)
@@ -52,36 +50,30 @@ export function surfaceClass(p: SurfaceProps): string {
     .toString();
 }
 
-export function Surface({ as: Tag = "div", scope, className, pos, children, ...rest }: SurfaceProps): ReactNode {
+/** 统一提取 Surface/Card 安全的 DOM 事件与公共属性 */
+function pickSurfaceDom(p: SurfaceProps) {
+  const out: Record<string, unknown> = { ...baseDomProps(p as unknown as Record<string, unknown>) };
+  if (p.role) out.role = p.role;
+  if (p.tabIndex !== undefined) out.tabIndex = p.tabIndex;
+  if (p.onClick && !p.disabled) out.onClick = p.onClick;
+  if (p.onMouseDown && !p.disabled) out.onMouseDown = p.onMouseDown;
+  if (p.onKeyDown && !p.disabled) out.onKeyDown = p.onKeyDown;
+  if (p.disabled) out["aria-disabled"] = true;
+  return out;
+}
+
+export function Surface({ as: Tag = "div", className, pos, children, ...rest }: SurfaceProps): ReactNode {
   const cls = surfaceClass({ ...rest, className });
-  const geometry = pos
-    ? ({ top: pos.top, left: pos.left, dataOgDynamic: "overlay" } as const)
-    : null;
   return (
     <Tag
-      {...scopeProps(scope)}
+      {...pickSurfaceDom(rest)}
       className={cx(cls, className)}
-      style={pos ? { top: `${geometry!.top}px`, left: `${geometry!.left}px` } : undefined}
+      style={pos ? { top: `${pos.top}px`, left: `${pos.left}px` } : undefined}
       data-og-dynamic={pos ? "overlay" : undefined}
-      {...pickDom(rest)}
     >
       {children}
     </Tag>
   );
-}
-
-/** 只把 DOM 事件透传给标签，其余（枚举 prop）不进 DOM */
-function pickDom(p: SurfaceProps): { role?: string; tabIndex?: number; "aria-label"?: string; onClick?: (e: React.MouseEvent<HTMLElement>) => void; onMouseDown?: (e: React.MouseEvent<HTMLElement>) => void; onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void } & Record<string, string | undefined> {
-  const { role, tabIndex } = p;
-  const aria = p["aria-label"];
-  const out: ReturnType<typeof pickDom> = { ...pickDataAttrs(p as unknown as Record<string, unknown>) };
-  if (role) out.role = role;
-  if (tabIndex !== undefined) out.tabIndex = tabIndex;
-  if (aria) out["aria-label"] = aria;
-  if (p.onClick) out.onClick = p.onClick;
-  if (p.onMouseDown) out.onMouseDown = p.onMouseDown;
-  if (p.onKeyDown) out.onKeyDown = p.onKeyDown;
-  return out;
 }
 
 export interface CardProps extends Omit<SurfaceProps, "as" | "pad" | "level" | "plain" | "sunken"> {
@@ -109,7 +101,7 @@ export function Card({ title, headAside, foot, flush, children, className, pad =
   );
   const hasHead = Boolean(title || headAside);
   return (
-    <div {...scopeProps(rest.scope)} className={cls} {...pickDom(rest)}>
+    <div {...pickSurfaceDom(rest)} className={cls}>
       {hasHead ? (
         <div className="og-card-head">
           {typeof title === "string" ? <div className="og-card-title">{title}</div> : title}
@@ -124,18 +116,16 @@ export function Card({ title, headAside, foot, flush, children, className, pad =
 
 export type GridMin = "sm" | "md" | "lg";
 
-export interface GridProps {
+export interface GridProps extends Pick<OneBase, "id" | "scope" | "className" | "data-testid"> {
   /** 最小列宽档（受控枚举，不写死像素；自适应列数） */
   min?: GridMin;
-  scope?: string;
-  className?: string;
   children?: ReactNode;
 }
 
 /** 卡片栅格：文件浏览器、插件市场、服务目录、白板入口共用同一套列宽 */
-export function Grid({ min = "md", scope, className, children }: GridProps): ReactNode {
+export function Grid({ min = "md", className, children, ...base }: GridProps): ReactNode {
   return (
-    <div {...scopeProps(scope)} className={cx(one("grid").variant(min).toString(), className)}>
+    <div {...baseDomProps(base)} className={cx(one("grid").variant(min).toString(), className)}>
       {children}
     </div>
   );

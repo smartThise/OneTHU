@@ -596,10 +596,15 @@ export async function libLogout(): Promise<void> {
  * /f/login 与账密路径二全部作废。 */
 export async function libRoamLearn(): Promise<boolean> {
   try {
-    await roam(helper, "id", "bb5df85216504820be7bba2b0ae1535b/0");
+    await roam(helper, "id", "bb5df85216504820be7bba2b0ae1535b/0", { interactive: false });
     return true;
   } catch (e) {
-    await log(`LEARN-ROAM failed ${e instanceof Error ? e.message : String(e)}`);
+    const detail = e as { code?: unknown; reason?: unknown; stage?: unknown; status?: unknown } | null;
+    const code = typeof detail?.code === "string" && /^[A-Z][A-Z0-9_]+$/.test(detail.code) ? detail.code : "UNAVAILABLE";
+    const reason = typeof detail?.reason === "string" && /^[a-z-]+$/.test(detail.reason) ? ` reason=${detail.reason}` : "";
+    const stage = typeof detail?.stage === "string" && /^[a-z-]+$/.test(detail.stage) ? ` stage=${detail.stage}` : "";
+    const status = typeof detail?.status === "number" ? ` status=${detail.status}` : "";
+    await log(`LEARN-ROAM failed ${code}${reason}${stage}${status}`);
     return false;
   }
 }
@@ -650,6 +655,7 @@ export async function libEnsureSession(): Promise<boolean> {
       // never submits credentials during a login cooldown or without a password.
       const relogged = await verifyAndReLogin(helper, {
         allowLogin: hasCreds && loginCooldownLeftMs() <= 0,
+        interactive: false,
       });
       if ((session.username || helper.userId) !== owner || helper.userId !== owner) {
         throw Object.assign(new Error("University session ownership changed."), { code: "AUTH_SESSION_CONFLICT" });

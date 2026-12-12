@@ -36,24 +36,80 @@ function productionFunction(path, name) {
   // Replace only the transport/module boundary, retaining the actual function body.
   return declaration.getText(ast).replaceAll('import("../lib/infoLib.js")', "loadInfoLib()").replaceAll('import("./infoLib.js")', "loadInfoLib()");
 }
-await check("concurrent learning recovery shares its result before applying throttle", async () => {
-  let release;
-  const barrier = new Promise(resolve => { release = resolve; });
-  let probes = 0, roams = 0, resumes = 0;
-  const loadInfoLib = async () => ({
-    libEnsureSession: async () => { probes++; await barrier; return true; },
-    libRoamLearn: async () => { roams++; return true; },
+function desktopRecovery({ tokens = [], ensure, roam, read } = {}) {
+  const calls = [];
+  const session = { state: "ready", username: "fixture-user", fingerprint: "fixture-device" };
+  let epoch = 0;
+  const learn = new LearnClient({
+    text: async raw => {
+      const url = new URL(raw);
+      const token = url.searchParams.get("_csrf");
+      calls.push("course:" + token);
+      if (token === "renewed") return JSON.stringify({ resultList: [] });
+      throw new Error("HTTP 401");
+    },
   });
-  const learn = { resume: async () => { resumes++; return true; } };
-  const code = productionFunction("apps/desktop/src/state/data.ts", "relearnRoamOnce");
-  const js = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-  const recover = new Function("loadInfoLib", "learn", `let roamInflight=null,lastRelearnAt=0;${js};return relearnRoamOnce;`)(loadInfoLib, learn);
-  const first = recover(), second = recover();
-  assert.equal(first, second);
-  release();
-  assert.deepEqual(await Promise.all([first, second]), [true, true]);
-  assert.deepEqual([probes, roams, resumes], [1, 1, 1]);
-  assert.equal(await recover(), false);
+  learn.applyCsrf("expired");
+  const loadInfoLib = async () => ({
+    libEnsureSession: async () => { calls.push("university"); return ensure ? ensure() : true; },
+    libRoamLearn: async () => { calls.push("roam"); return roam ? roam() : true; },
+    libLoginPending: () => false,
+  });
+  const probeLearnSession = async ({ check }) => {
+    calls.push("learn-probe");
+    check();
+    const csrf = read ? await read() : tokens.shift();
+    check();
+    return { ready: Boolean(csrf), csrf, page: "fixture", diagnostic: "fixture" };
+  };
+  const source = productionFunction("apps/desktop/src/lib/clients.ts", "recoverLearnSession");
+  const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const deps = {
+    loadInfoLib, learn, session, probeLearnSession,
+    nativeSessionEpoch: async () => epoch,
+    assertNativeSessionEpoch: async expected => { assert.equal(expected, epoch); },
+    nativeFetch: async () => {}, learnHttp: {}, clientLoginRequest: null, resumeGeneration: 0, lastLearnRoamAttempt: null,
+    logLine: async line => { calls.push(line); },
+  };
+  learn.reloginHook = new Function(...Object.keys(deps), `${js};return recoverLearnSession;`)(...Object.values(deps));
+  return { learn, calls, session, changeEpoch: () => { epoch++; } };
+}
+await check("concurrent expired reads reuse verified learning SSO and retry with the new token", async () => {
+  const f = desktopRecovery({ tokens: ["renewed"] });
+  await Promise.all([f.learn.getCourseList("fixture"), f.learn.getCourseList("fixture")]);
+  assert.deepEqual(f.calls, ["course:expired", "course:expired", "learn-probe", "course:renewed", "course:renewed"]);
+});
+await check("campus recovery rechecks passwordless SSO before a targeted roam", async () => {
+  const f = desktopRecovery({ tokens: [null, "renewed"] });
+  await f.learn.getCourseList("fixture");
+  assert.deepEqual(f.calls, ["course:expired", "learn-probe", "university", "learn-probe", "course:renewed"]);
+});
+await check("targeted roaming results are verified before replaying a request", async () => {
+  const f = desktopRecovery({ tokens: [null, null, "renewed"] });
+  await f.learn.getCourseList("fixture");
+  assert.deepEqual(f.calls, ["course:expired", "learn-probe", "university", "learn-probe", "roam", "learn-probe", "course:renewed"]);
+});
+await check("a service failure or 2FA stops silent recovery without another roam", async () => {
+  const network = desktopRecovery({ read: async () => { throw Error("HTTP 503"); } });
+  await assert.rejects(network.learn.getCourseList("fixture"));
+  assert.deepEqual(network.calls, ["course:expired", "learn-probe", "LEARN-RECOVERY UNAVAILABLE"]);
+  const challenge = desktopRecovery({ ensure: async () => { throw Object.assign(Error("challenge"), { code: "AUTH_2FA_REQUIRED" }); } });
+  await assert.rejects(challenge.learn.getCourseList("fixture"));
+  assert.deepEqual(challenge.calls, ["course:expired", "learn-probe", "university", "LEARN-RECOVERY AUTH_2FA_REQUIRED"]);
+});
+await check("a native account epoch change retires a verified result before publishing it", async () => {
+  const f = desktopRecovery({ read: async () => { f.changeEpoch(); return "renewed"; } });
+  await assert.rejects(f.learn.getCourseList("fixture"));
+  assert.equal(f.learn.csrfToken, null);
+  assert(!f.calls.includes("course:renewed"));
+});
+await check("repeated refresh throttles form roaming but can still reuse live SSO immediately", async () => {
+  const f = desktopRecovery({ tokens: [null, null, null, null, "renewed"], roam: () => false });
+  await assert.rejects(f.learn.getCourseList("fixture"));
+  await assert.rejects(f.learn.getCourseList("fixture"));
+  await f.learn.getCourseList("fixture");
+  assert.equal(f.calls.filter(call => call === "roam").length, 1);
+  assert.equal(f.learn.csrfToken, "renewed");
 });
 await check("2FA and trusted login share bounded learning-session preparation", async () => {
   const source = readFileSync(new URL("../apps/desktop/src/lib/clients.ts", import.meta.url), "utf8");

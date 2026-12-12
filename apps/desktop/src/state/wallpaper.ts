@@ -287,6 +287,12 @@ export interface ShellWallpaper {
   lum: WallpaperLum;
 }
 
+/** 生成带亮度自适应暗纱的 CSS backgroundImage（与 shellWallpaperSnapshot 同源，供本地 dataURL 复用） */
+export function wallpaperImageCss(url: string, ref: string): string {
+  const veil = veilOpacityFor(ref);
+  return `linear-gradient(rgba(0, 0, 0, ${veil}), rgba(0, 0, 0, ${veil})), url(${url})`;
+}
+
 /** 「全屏档」快照（壳层壁纸层 + data-wallpaper-lum 的唯一取值口）。
  *  useSyncExternalStore 要求快照引用稳定：按 (docVersion, lumVersion) memo。 */
 let shellCacheKey = "";
@@ -301,7 +307,6 @@ export function shellWallpaperSnapshot(): ShellWallpaper | null {
     shellCache = null;
     return null;
   }
-  const veil = veilOpacityFor(ref);
   const css = builtinCss(ref);
   const next: ShellWallpaper = isVideoRef(ref)
     ? { ref, kind: "video", backgroundImage: null, lum: "dark" }
@@ -310,7 +315,7 @@ export function shellWallpaperSnapshot(): ShellWallpaper | null {
       : {
           ref,
           kind: "image",
-          backgroundImage: `linear-gradient(rgba(0, 0, 0, ${veil}), rgba(0, 0, 0, ${veil})), url(${displayRef(ref)})`,
+          backgroundImage: wallpaperImageCss(displayRef(ref), ref),
           lum: wallpaperLum(ref),
         };
   shellCacheKey = key;

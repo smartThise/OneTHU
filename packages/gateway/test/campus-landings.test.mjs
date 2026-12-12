@@ -1,12 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateFetchMetadata, isInfoRouteLanding, isInfoNewsLanding, campusLandingCategory } from '../src/policy.mjs';
+import { validateFetchMetadata, isInfoRouteLanding, isInfoNewsLanding, isGitlabOAuthAuthorize, campusLandingCategory } from '../src/policy.mjs';
 const info='https://info.tsinghua.edu.cn';
 const home='https://myhome.tsinghua.edu.cn';
 const origins=new Set([info,home]);
 const headers={'sec-fetch-site':'cross-site','sec-fetch-mode':'navigate','sec-fetch-dest':'document','sec-fetch-user':'?1'};
 const navigation={method:'GET',hasBody:false};
 const entry=info+'/f/info/route?id=ece02eecada569b9cae68be99461c98d';
+
+test('teaching feedback accepts only official read-only landings from cross-site navigation',()=>{
+ const origin='https://jxgl.cic.tsinghua.edu.cn';
+ const allowed=new Set([origin]);
+ for(const [route,category] of [['/jxpg/f/xs/main','assessment-home'],['/jxpg/f/jxpg/wj/xs/pgkcList','assessment-list']]){
+  const page=new URL(origin+route);
+  assert.doesNotThrow(()=>validateFetchMetadata(headers,page,allowed,navigation));
+  assert.equal(campusLandingCategory(page),category);
+  assert.throws(()=>validateFetchMetadata({...headers,'sec-fetch-dest':'iframe'},page,allowed,navigation));
+  assert.throws(()=>validateFetchMetadata({...headers,'sec-fetch-user':undefined},page,allowed,navigation));
+  assert.throws(()=>validateFetchMetadata(headers,new URL(page.href+'?ticket=untrusted'),allowed,navigation));
+ }
+ const submit=new URL(origin+'/jxpg/b/jxpg/pgjg/xs/zancunjs');
+ assert.throws(()=>validateFetchMetadata(headers,submit,allowed,{method:'POST',hasBody:true}));
+ assert.doesNotThrow(()=>validateFetchMetadata({'sec-fetch-site':'same-origin',origin},submit,allowed,{method:'POST',hasBody:true}));
+});
 
 test('Madmodel sign-in accepts only its exact user-initiated login landing',()=>{
  const href='https://madmodel.cs.tsinghua.edu.cn/authLogin';
@@ -101,4 +117,84 @@ test('navigation cannot add arbitrary targets, ticket fields, duplicate IDs or o
  assert.equal(isInfoRouteLanding(new URL(entry)),true);
  assert.equal(isInfoRouteLanding(new URL(entry.replace(info,'https://evil.test'))),false);
  assert.throws(()=>validateFetchMetadata({...headers,origin:'https://evil.test'},new URL(entry),origins,navigation));
+});
+
+test('GitLab OAuth authorization admits user navigation only for allowlisted HTTPS campus callbacks',()=>{
+ const gitlab='https://git.tsinghua.edu.cn';
+ const stu='https://stu.cs.tsinghua.edu.cn';
+ const allowed=new Set([gitlab,stu]);
+ const authorize=gitlab+'/oauth/authorize?'+new URLSearchParams({
+  response_type:'code',
+  client_id:'5b1fcdf09bcabb664ee0b7cb98011545dd89e676a547bca4b2aeaf3102c5d149',
+  redirect_uri:stu+'/csnova/auth/gitlab/callback',
+  scope:'read_user',
+  state:'dbjftamhlDzGydrlNbyu2LOaW34NH4uM9c6LBxhm-fQ',
+  code_challenge:'c1HJmVD-9b621qgrHPwGJLOcaQx66GMllmfdcG-uXc4',
+  code_challenge_method:'S256',
+ });
+ const minimal=gitlab+'/oauth/authorize?'+new URLSearchParams({
+  response_type:'code',
+  client_id:'5b1fcdf09bcabb664ee0b7cb98011545dd89e676a547bca4b2aeaf3102c5d149',
+  redirect_uri:stu+'/csnova/auth/gitlab/callback',
+ });
+ for(const href of [authorize,minimal]){
+  assert.equal(isGitlabOAuthAuthorize(new URL(href),allowed),true);
+  assert.equal(campusLandingCategory(new URL(href)),'gitlab-oauth-authorize');
+  for(const site of ['same-site','cross-site'])for(const method of ['GET','HEAD']){
+   assert.doesNotThrow(()=>validateFetchMetadata({...headers,'sec-fetch-site':site},new URL(href),allowed,{method,hasBody:false}));
+  }
+ }
+ // Callback origin must be allowlisted in this gateway.
+ assert.equal(isGitlabOAuthAuthorize(new URL(authorize),new Set([gitlab])),false);
+ assert.throws(()=>validateFetchMetadata({...headers,'sec-fetch-site':'same-site'},new URL(authorize),new Set([gitlab]),navigation));
+ for(const bad of [
+  authorize.replace('response_type=code','response_type=token'),
+  authorize.replace(encodeURIComponent(stu+'/csnova/auth/gitlab/callback'),encodeURIComponent('https://evil.example/cb')),
+  authorize.replace(encodeURIComponent(stu+'/csnova/auth/gitlab/callback'),encodeURIComponent('http://stu.cs.tsinghua.edu.cn/csnova/auth/gitlab/callback')),
+  authorize.replace(encodeURIComponent(stu+'/csnova/auth/gitlab/callback'),encodeURIComponent('https://id.tsinghua.edu.cn/callback')),
+  authorize.replace(encodeURIComponent(stu+'/csnova/auth/gitlab/callback'),encodeURIComponent(stu+'/csnova/auth/gitlab/callback?extra=1')),
+  authorize.replace(encodeURIComponent(stu+'/csnova/auth/gitlab/callback'),encodeURIComponent(stu+'/csnova/../evil')),
+  authorize+'&extra=1',
+  authorize+'&state=second',
+  authorize+'&state=%250d%250ainjected',
+  minimal+'&code_challenge_method=S256',
+  minimal+'&code_challenge=too-short&code_challenge_method=S256',
+  authorize.replace('/oauth/authorize','/oauth/token'),
+ ]){
+  assert.equal(isGitlabOAuthAuthorize(new URL(bad),allowed),false,bad);
+  assert.throws(()=>validateFetchMetadata({...headers,'sec-fetch-site':'same-site'},new URL(bad),allowed,navigation),bad);
+ }
+ assert.throws(()=>validateFetchMetadata({...headers,'sec-fetch-dest':'iframe'},new URL(authorize),allowed,navigation));
+ assert.throws(()=>validateFetchMetadata({...headers,'sec-fetch-user':undefined},new URL(authorize),allowed,navigation));
+ assert.throws(()=>validateFetchMetadata(headers,new URL(authorize),allowed,{method:'POST',hasBody:false}));
+});
+
+test('THUTime can open the GitLab consent page without enrolling the lab origin', () => {
+ const gitlab = 'https://git.tsinghua.edu.cn';
+ const lab = 'https://lab.cs.tsinghua.edu.cn';
+ const allowed = new Set([gitlab]);
+ const authorize = new URL(gitlab + '/oauth/authorize?' + new URLSearchParams({
+  response_type: 'code',
+  client_id: 'e63571becda45ef3e9c308d1e8a7e326c56c2cf50e6ce3a462d177454f805bfc',
+  redirect_uri: lab + '/se-projects/thutime/api/user/auth/callback/',
+  scope: 'read_user openid profile email',
+  state: 'synthetic-thutime-state',
+  prompt: 'consent',
+ }));
+ const fromThuTime = { ...headers, 'sec-fetch-site': 'same-site', referer: lab + '/' };
+ assert.equal(isGitlabOAuthAuthorize(authorize, allowed), true);
+ assert.doesNotThrow(() => validateFetchMetadata(fromThuTime, authorize, allowed, navigation));
+ for (const [key, value] of [
+  ['client_id', 'another-oauth-client'],
+  ['redirect_uri', lab + '/se-projects/another-app/callback/'],
+  ['scope', 'read_user api'],
+  ['prompt', 'none'],
+ ]) {
+  const different = new URL(authorize);
+  different.searchParams.set(key, value);
+  assert.equal(isGitlabOAuthAuthorize(different, allowed), false);
+  assert.throws(() => validateFetchMetadata(fromThuTime, different, allowed, navigation));
+ }
+ assert.throws(() => validateFetchMetadata({ ...fromThuTime, referer: 'https://other.tsinghua.edu.cn/' }, authorize, allowed, navigation));
+ assert.throws(() => validateFetchMetadata({ ...fromThuTime, 'sec-fetch-user': undefined }, authorize, allowed, navigation));
 });

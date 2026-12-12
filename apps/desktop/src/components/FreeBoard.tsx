@@ -64,7 +64,8 @@ import { PEN_COLORS, penKeyOf, penSnapshot, strokesOf, subscribePen, undoStroke,
 import { sanitizeUserHtml, widgetById as userWidgetById } from "../state/userext.js";
 import { BOARD_CANVAS_H, BoardPenLayer, BoardPenToolbar } from "./BoardPenLayer.js";
 import { useContextMenu, type CtxItem } from "./ContextMenu.js";
-import { useIsPhone, useSheetSnap } from "../state/phoneSheets.js";
+import { useIsPhone } from "../state/phoneSheets.js";
+import { focusTab, HOME_TAB_ID } from "../state/explorer.js";
 import { useTouchInteraction } from "../state/usePlatformLayout.js";
 import { PhoneSheetGrip, useSheetDrag } from "./explorer/PhoneSheet.js";
 import { useLearnData } from "../state/data.js";
@@ -690,8 +691,13 @@ export function FreeBoard({ boardId = HOME_BOARD_ID, orientation = HOME_ORIENTAT
       }
 
       if (e.key === "Escape") {
-        setSelected(null);
-        setEditingId(null);
+        if (selected || editingId || penOn) {
+          setSelected(null);
+          setEditingId(null);
+          setPenOn(false);
+        } else if (explicitEdit && phoneEditing) {
+          setPhoneEditScope(null);
+        }
         return;
       }
       if (!selected) return;
@@ -714,7 +720,7 @@ export function FreeBoard({ boardId = HOME_BOARD_ID, orientation = HOME_ORIENTAT
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selected, ops]);
+  }, [selected, editingId, penOn, explicitEdit, phoneEditing, ops]);
 
   /* 选中失焦：点画布空白、页面其它位置、或组件里的可交互内容都退出选中。
      选中的把手/浮条必须随手一点就收起来；
@@ -1484,9 +1490,8 @@ export function OnePageSurface(): ReactNode {
   );
   const orientation: Orientation = portrait ? "portrait" : "landscape";
   const phoneUi = useIsPhone();
-  const mobSnap = useSheetSnap("onepage");
   const sheetRef = useRef<HTMLDivElement | null>(null);
-  const sheet = useSheetDrag(sheetRef, { id: "onepage" });
+  const sheet = useSheetDrag(sheetRef, { id: "onepage", onDismiss: () => focusTab(HOME_TAB_ID) });
 
   const body: ReactNode = board
     ? <FreeBoard boardId={board.id} orientation={orientation} chrome={{ title: board.name }} />
@@ -1500,12 +1505,13 @@ export function OnePageSurface(): ReactNode {
     <div
       ref={sheetRef}
       className={
-        "onepage-sheet" +
-        (sheet.dragging ? " is-mob-drag" : mobSnap === "full" ? " is-mob-full" : " is-mob-half")
+        "onepage-sheet is-mob-full" +
+        (sheet.dragging ? " is-mob-drag" : "") +
+        (sheet.dismissing ? " is-mob-dismissing" : "")
       }
-      style={sheet.dragH != null ? { height: `${sheet.dragH}px` } : undefined}
+      style={sheet.style}
     >
-      <PhoneSheetGrip label={i18n("components.freeboard.84d2b65c5548")} gripProps={sheet.gripProps} />
+      <PhoneSheetGrip label={i18n("components.freeboard.84d2b65c5548")} gripProps={sheet.gripProps} dragging={sheet.dragging} />
       <div className="onepage-sheet-body">{body}</div>
     </div>
   );

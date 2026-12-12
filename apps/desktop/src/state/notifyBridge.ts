@@ -13,6 +13,23 @@ export interface NativeNotifyStatus {
   backend: string;
   granted: boolean;
   exact: boolean;
+  canPostPromoted?: boolean;
+  promotedSupported?: boolean;
+  sdkInt?: number;
+  reason?: string;
+}
+
+export interface NativeCapsuleStatus {
+  ok: boolean;
+  supported: boolean;
+  promotedSupported: boolean;
+  sdkInt: number;
+  androidRelease: string;
+  granted: boolean;
+  canPostPromoted: boolean;
+  active: boolean;
+  mode: string;
+  summary: string;
   reason?: string;
 }
 
@@ -33,13 +50,22 @@ export async function fetchNotifyStatus(request = false): Promise<NativeNotifySt
   }
   try {
     const raw = (await invoke<Record<string, unknown>>("notify_permission", { request })) as {
-      ok?: boolean; granted?: boolean; exact?: boolean; reason?: string;
+      ok?: boolean;
+      granted?: boolean;
+      exact?: boolean;
+      canPostPromoted?: boolean;
+      promotedSupported?: boolean;
+      sdkInt?: number;
+      reason?: string;
     };
     return {
       ok: raw?.ok === true,
       backend,
       granted: raw?.granted === true,
       exact: raw?.exact !== false,
+      canPostPromoted: raw?.canPostPromoted === true,
+      promotedSupported: raw?.promotedSupported === true,
+      sdkInt: typeof raw?.sdkInt === "number" ? raw.sdkInt : undefined,
       reason: typeof raw?.reason === "string" ? raw.reason : undefined,
     };
   } catch (e) {
@@ -47,8 +73,8 @@ export async function fetchNotifyStatus(request = false): Promise<NativeNotifySt
   }
 }
 
-/** 打开系统通知设置：`what` = channels（渠道，可带 channel）/ exact-alarm / app */
-export async function openNotifySettings(what: "channels" | "exact-alarm" | "app", channel?: string): Promise<boolean> {
+/** 打开系统通知设置：`what` = channels（渠道，可带 channel）/ exact-alarm / app / promoted */
+export async function openNotifySettings(what: "channels" | "exact-alarm" | "app" | "promoted", channel?: string): Promise<boolean> {
   try {
     const raw = (await invoke<Record<string, unknown>>("notify_open_settings", {
       what,
@@ -145,5 +171,63 @@ export async function sendTestNotification(): Promise<boolean> {
     return raw?.ok === true;
   } catch {
     return false;
+  }
+}
+
+/** 查询 Android 系统灵动胶囊能力、实况授权与当前状态 */
+export async function fetchCapsuleStatus(): Promise<NativeCapsuleStatus> {
+  try {
+    const raw = (await invoke<Record<string, unknown>>("notify_capsule_status")) ?? {};
+    return {
+      ok: raw.ok === true,
+      supported: raw.supported === true,
+      promotedSupported: raw.promotedSupported === true,
+      sdkInt: typeof raw.sdkInt === "number" ? raw.sdkInt : 0,
+      androidRelease: typeof raw.androidRelease === "string" ? raw.androidRelease : "",
+      granted: raw.granted === true,
+      canPostPromoted: raw.canPostPromoted === true,
+      active: raw.active === true,
+      mode: typeof raw.mode === "string" ? raw.mode : "off",
+      summary: typeof raw.summary === "string" ? raw.summary : "",
+      reason: typeof raw.reason === "string" ? raw.reason : undefined,
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      supported: false,
+      promotedSupported: false,
+      sdkInt: 0,
+      androidRelease: "",
+      granted: false,
+      canPostPromoted: false,
+      active: false,
+      mode: "off",
+      summary: "",
+      reason: String(e).slice(0, 120),
+    };
+  }
+}
+
+/** 一键打开 Android 16 系统实况通知授权页 */
+export async function openCapsuleSettings(): Promise<boolean> {
+  try {
+    const raw = (await invoke<Record<string, unknown>>("notify_capsule_open_settings")) as { ok?: boolean };
+    return raw?.ok === true;
+  } catch {
+    return false;
+  }
+}
+
+/** 立即试弹一条 Android 系统灵动胶囊并返回精确诊断文案 */
+export async function sendTestCapsule(): Promise<{ ok: boolean; detail: string; canPostPromoted: boolean }> {
+  try {
+    const raw = (await invoke<Record<string, unknown>>("notify_capsule_test")) ?? {};
+    return {
+      ok: raw.ok === true,
+      detail: typeof raw.detail === "string" ? raw.detail : "",
+      canPostPromoted: raw.canPostPromoted === true,
+    };
+  } catch (e) {
+    return { ok: false, detail: String(e).slice(0, 120), canPostPromoted: false };
   }
 }

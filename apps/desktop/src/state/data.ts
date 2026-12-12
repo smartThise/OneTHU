@@ -9,6 +9,7 @@ import {
   fetchXkVolCourse,
   deptCodeOf,
   matchVolRow,
+  normSeq,
   changeXkVolunteer,
   dropXkCourse,
   getQueueStatus,
@@ -42,7 +43,7 @@ import { helper as infoHelper } from "../lib/infoLib.js";
 import { explainNetworkError } from "../lib/transport.js";
 import { softRecover } from "../lib/reload.js";
 import { appendSecondarySchedule } from "../lib/scheduleSecondary.js";
-import { buildRows, buildSlotIndex, canAdjustZy as canAdjustZyFn, levelTypesOf, parseTimeSlots, planXkDraft, type SlotItem, type XkRow, type XkKnote, applyKnote, rememberKnote, isSportsCourse } from "../lib/xklogic.js";
+import { buildRows, buildSlotIndex, canAdjustZy as canAdjustZyFn, levelTypesOf, parseTimeSlots, planXkDraft, type SlotIndex, type SlotItem, type XkRow, type XkKnote, applyKnote, rememberKnote, isSportsCourse } from "../lib/xklogic.js";
 import type { XkPlanItem } from "@onethu/core";
 import { useApp } from "./context.js";
 import { newsLanguage, newsCacheKey, todayNewsCacheKey } from "../lib/newsLanguage.js";
@@ -173,27 +174,12 @@ export function useCampusData() {
       setState("ready");
       notifyCampusData(fresh);
     } catch (err) {
-      // Learning-service errors recover locally; they do not invalidate main login.
-      if (err instanceof Error && err.name === "AuthRequiredError") {
-        logPageError("CAMPUS-AUTH", err);
-        const reRoamed = await relearnRoamOnce();
-        if (reRoamed) {
-          await load(silent);
-          return;
-        }
-        // relearnRoam 也救不了（无 id 主会话等）→ WebVPN 全链 softRelogin 最后一搏
-        if (await softRecover("campus")) {
-          await load(silent);
-          return;
-        }
-        // Failure to recover one campus service is not proof that the main
-        // authenticated session is invalid. Keep the shell and show its error.
-      }
+      // The required Learn reads in loadReal already own their retry.
       logPageError("CAMPUS", err);
       // 已有旧数据（缓存/上次成功）时不闪红：SWR 语义，保留旧值下轮挂载再重验证
       // SWR 语义（极限稳定目标）：已有旧值时刷新失败不闪红，旧数据继续展示——
       // 红条只在「一无所获」时才允许露脸（useWeekSchedule 同款）
-      if (data !== null) return;
+      if (data !== null) { setState("ready"); return; }
       setState("error");
       setError(explainNetworkError(err));
     }
@@ -256,7 +242,7 @@ export function setSelectedSemester(id: string | null): void {
 
 /** 模块级缓存：learn 子页间跳转不重复拉全量数据（切学期/刷新时失效）。
  *  data 记忆最近一次成功结果——返回导航时立即可渲染，避免"课程0作业0通知0"空窗。 */
-let cache: { key: string; promise: Promise<LearnBundle>; ts: number; data?: LearnBundle } | null = null;
+let cache: { key: string; ts: number; data: LearnBundle } | null = null;
 const CACHE_TTL = 5 * 60 * 1000;
 
 /** 提交作业/撤回附件成功后调用：清 learn 缓存，让 reload() 真正重拉
@@ -269,36 +255,9 @@ export function invalidateLearnCache(): void {
   invalidateLearnSelection();
 }
 
-/** Share the same scoped recovery among all hooks before applying retry throttling.
- * A missing learning session is not evidence that every campus session is dead. */
-let roamInflight: Promise<boolean> | null = null;
-let lastRelearnAt = 0;
-function relearnRoamOnce(): Promise<boolean> {
-  if (roamInflight) return roamInflight;
-  // 20s 节流（2026-09-17）：恢复环每秒一轮 learn 重链（/f/login+账密全链）
-  // 也是风暴源——与 softRecover 同窗口；loginGate 冷却只管 libLogin 本身。
-  if (Date.now() - lastRelearnAt < 20_000) return Promise.resolve(false);
-  if (!roamInflight) {
-    lastRelearnAt = Date.now();
-    roamInflight = import("../lib/infoLib.js")
-      .then(async (m) => {
-        const ok = await m.libEnsureSession();
-        if (!ok) return false;
-        // 主会话活了 ≠ learn 会话活了：先 roam("id", learn 表单) 建 learn 会话
-        // （card/info 同款 id-漫游，2026-09-17 定案；/f/login 路径全部作废）
-        await m.libRoamLearn().catch(() => false);
-        return await learn.resume().catch(() => false);
-      })
-      .catch(() => false)
-      .finally(() => {
-        roamInflight = null;
-      });
-  }
-  return roamInflight;
-}
-
-async function loadLearnBundle(semesterId: string): Promise<LearnBundle> {
+async function loadLearnBundle(semesterId: string, checkDeadline: () => void): Promise<LearnBundle> {
   const courses = await learn.getCourseList(semesterId);
+  checkDeadline();
   const ids = courses.map((c) => c.id);
   const [homework, notifications, files] = await Promise.all([
     learn.getAllHomework(ids),
@@ -405,12 +364,51 @@ export function getCampusSnapshot(): CampusData | null {
  * 日历同步（systemCal）/ 灵动岛文案 / 挂载中的 learn 页全部自动跟进。
  * 失败完全静默（会话过期先免密重漫游一次），用户打开页面照常走 loading 流程。 */
 
-let refreshInflight: Promise<LearnBundle | null> | null = null;
-let refreshGeneration = -1;
+interface LearnBundleRequest {
+  key: string;
+  generation: number;
+  promise: Promise<LearnBundle>;
+}
+let learnBundleRequest: LearnBundleRequest | null = null;
 
-async function fetchLearnBundleFresh(key: string): Promise<LearnBundle> {
-  const semester = key !== "current" ? { id: key } : await learn.getCurrentSemester();
-  return loadLearnBundle(semester.id);
+async function withLearnDeadline<T>(load: (check: () => void) => Promise<T>): Promise<T> {
+  let expired: Error | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      expired = new Error("Learn refresh timed out");
+      reject(expired);
+    }, 45_000);
+  });
+  try {
+    return await Promise.race([load(() => { if (expired) throw expired; }), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function isCurrentLearnScope(request: LearnBundleRequest): boolean {
+  return request.generation === learnGeneration && request.key === (selectedSemester ?? "current");
+}
+
+/** Foreground and background refreshes share the same result and deadline. */
+function requestLearnBundle(): LearnBundleRequest {
+  if (learnBundleRequest && isCurrentLearnScope(learnBundleRequest)) return learnBundleRequest;
+  const key = selectedSemester ?? "current";
+  const generation = learnGeneration;
+  const promise = withLearnDeadline(async checkDeadline => {
+    const semester = key !== "current" ? { id: key } : await learn.getCurrentSemester();
+    checkDeadline();
+    return loadLearnBundle(semester.id, checkDeadline);
+  }).then(next => {
+    if (isCurrentLearnScope(request)) adoptLearnBundle(key, next);
+    return next;
+  });
+  const request: LearnBundleRequest = { key, generation, promise };
+  learnBundleRequest = request;
+  const clear = () => { if (learnBundleRequest === request) learnBundleRequest = null; };
+  void promise.then(clear, clear);
+  return request;
 }
 
 /* OneFlow 事件源：只在**数据真的变化**时广播，不能每次静默刷新都发
@@ -434,46 +432,22 @@ function adoptLearnBundle(key: string, d: LearnBundle): void {
     key,
     // 空学期包不配长缓存（与 useLearnData 同规则：会话半死的空列表不毒缓存）
     ts: d.courses.length === 0 ? 0 : Date.now(),
-    promise: Promise.resolve(d),
     data: d,
   };
   notifyLearnData();
-  emitLearnFlowEvents(d);
 }
 
 /** 后台静默刷新当前学期 learn 数据（失败返回 null，绝不打扰用户） */
-export function refreshLearnDataSilently(): Promise<LearnBundle | null> {
-  const generation = learnGeneration;
-  if (refreshInflight && refreshGeneration === generation) return refreshInflight;
-  const key = selectedSemester ?? "current";
-  const active = (): boolean => generation === learnGeneration && key === (selectedSemester ?? "current");
-  const pending: Promise<LearnBundle | null> = Promise.resolve().then(async () => {
-    try {
-      const next = await fetchLearnBundleFresh(key);
-      if (!active()) return null;
-      adoptLearnBundle(key, next);
-      return next;
-    } catch (err) {
-      if (!active()) return null;
-      if (err instanceof Error && err.name === "AuthRequiredError") {
-        try {
-          if (await relearnRoamOnce()) {
-            if (!active()) return null;
-            const next = await fetchLearnBundleFresh(key);
-            if (!active()) return null;
-            adoptLearnBundle(key, next);
-            return next;
-          }
-        } catch { /* Keep the last complete snapshot. */ }
-      }
-      return null;
-    } finally {
-      if (refreshInflight === pending) refreshInflight = null;
-    }
-  });
-  refreshGeneration = generation;
-  refreshInflight = pending;
-  return pending;
+export async function refreshLearnDataSilently(): Promise<LearnBundle | null> {
+  const request = requestLearnBundle();
+  try {
+    const next = await request.promise;
+    if (!isCurrentLearnScope(request)) return null;
+    emitLearnFlowEvents(next);
+    return next;
+  } catch {
+    return null;
+  }
 }
 
 let autoRefreshTimer: ReturnType<typeof setInterval> | null = null;
@@ -500,70 +474,33 @@ export function useLearnData() {
   const [state, setState] = useState<DataState>((preview ? cacheGet<LearnBundle>("learn") : cache?.data) ? "ready" : "loading");
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     if (preview) return;
-    const at = learnGeneration;
     const key = selectedSemester ?? "current";
-    const active = (): boolean => at === learnGeneration && key === (selectedSemester ?? "current");
-    setState("loading");
+    const cached = cache?.key === key ? cache : null;
     setError(null);
-    if (cache?.key !== key) setData(null);
+    if (!force && cached && Date.now() - cached.ts <= CACHE_TTL) {
+      setData(cached.data);
+      setState("ready");
+      return;
+    }
+    if (force && cached) cached.ts = 0;
+    setState("loading");
+    if (!cached) setData(null);
+    const request = requestLearnBundle();
     try {
-      if (!cache || cache.key !== key || Date.now() - cache.ts > CACHE_TTL) {
-        const previous = cache?.key === key ? cache : null;
-        const entry: NonNullable<typeof cache> = {
-          key,
-          ts: Date.now(),
-          data: previous?.data,
-          promise: (async () => {
-            const semester = key !== "current"
-              ? { id: key }
-              : await learn.getCurrentSemester();
-            return loadLearnBundle(semester.id);
-          })(),
-        };
-        cache = entry;
-        entry.promise.then(
-          (d) => {
-            if (!active() || cache !== entry) return;
-            entry.data = d;
-            // 空学期包不配长缓存：会话半死时 loadCourseBySemesterId 可能吐一次
-            // 空 resultList（HTTP 200 + 可解析 JSON，不抛错），把"0 门课程"毒进
-            // 缓存 5 分钟——返回列表页一直空白，只能硬刷新。标记立即过期，
-            // 下次挂载 learn 必重校验（真实空学期也只是多一次轻量重拉）。
-            if (d.courses.length === 0) entry.ts = 0;
-          },
-          () => {
-            if (cache !== entry || !active()) return;
-            cache = previous?.data ? { ...previous, ts: 0, promise: Promise.resolve(previous.data) } : null;
-          }, // Failed requests are retryable; an existing complete snapshot remains readable.
-        );
-      }
-      const entry = cache; // 局部引用：等待期间 cache 被置空也不受影响
-      const next = await entry.promise;
-      if (!active() || cache !== entry) return;
+      const next = await request.promise;
+      if (!isCurrentLearnScope(request)) return;
       setData(next);
       setState("ready");
-      notifyLearnData();
     } catch (err) {
-      if (!active()) return;
-      // Recover the learning service once and retain the authenticated shell on failure.
-      if (err instanceof Error && err.name === "AuthRequiredError") {
-        logPageError("LEARN-AUTH", err);
-        if (cache) cache.ts = 0;
-        const reRoamed = await relearnRoamOnce();
-        if (!active()) return;
-        if (reRoamed) {
-          await load(); // 递归一次：缓存已清，重走数据链；再失败走下一轮分支
-          return;
-        }
-        // Keep the authenticated shell while the learning service is unavailable.
-      }
+      if (!isCurrentLearnScope(request)) return;
       logPageError("LEARN", err);
       setState("error");
       setError(explainNetworkError(err));
     }
-  }, [status]);
+  }, [preview]);
+  const reload = useCallback(() => load(true), [load]);
 
   useEffect(() => {
     /* 预览模式（抽屉里的组件预览）跳过：这条 hook 是「挂载即拉」，不跳过就会现爬数据 */
@@ -586,7 +523,7 @@ export function useLearnData() {
     [preview],
   );
 
-  return { data, state, error, reload: load };
+  return { data, state, error, reload };
 }
 
 /* ============ 学期列表（learnX SemesterSelection） ============ */
@@ -603,6 +540,7 @@ export function useSemesters() {
   const [current, setCurrent] = useState<string | null>(() => cachedSem?.current ?? null);
   const [state, setState] = useState<DataState>(() => (cachedSem ? "ready" : "loading"));
   const [error, setError] = useState<string | null>(null);
+  const pending = useRef<Promise<[string[], SemesterInfo | null]> | null>(null);
 
   const load = useCallback(async (silent = false) => {
     if (preview) return;
@@ -610,11 +548,17 @@ export function useSemesters() {
       setState("loading");
       setError(null);
     }
-    try {
-      const [ids, cur] = await Promise.all([
+    if (!pending.current) {
+      const request = withLearnDeadline(() => Promise.all([
         learn.getSemesterIdList(),
         learn.getCurrentSemester().catch(() => null),
-      ]);
+      ]));
+      pending.current = request;
+      const clear = () => { if (pending.current === request) pending.current = null; };
+      void request.then(clear, clear);
+    }
+    try {
+      const [ids, cur] = await pending.current;
       cacheSet(SEM_KEY, { list: ids, current: cur?.id ?? null });
       setList(ids);
       setCurrent(cur?.id ?? null);
@@ -623,7 +567,7 @@ export function useSemesters() {
       setState("error");
       setError(explainNetworkError(err));
     }
-  }, [status]);
+  }, [preview, cacheSet]);
 
   useEffect(() => {
     if (status !== "ready" || preview) return;
@@ -723,6 +667,11 @@ function lsSet(key: string, value: unknown): void {
 const xkSession=createXkSessionProvider({http,isoFetch:nativeFetch as unknown as typeof universalFetch,
   identity:()=>({...session.xkCredentials,finger3:session.finger3||undefined}),
   onSessionReady:publishSelectionSession});
+
+/** 供 CLI / OH 插件桥复用的共享选课会话（与选课工作台同 WeakMap 键、同原生 nativeFetch 通道） */
+export function getSharedXkSession(): ZhjwxkSession {
+  return xkSession();
+}
 
 /** The gateway reuses the same account-owned selection channel as this page. */
 export async function prepareSelectionGatewaySession(): Promise<void> {
@@ -849,7 +798,8 @@ export interface XkWorkbench {
   searchRunId: number;
   searchError: string | null;
   newSearch: (meta: XkSearchMeta) => Promise<void>;
-  gotoPage: (page: number) => Promise<void>;
+  cancelSearch: () => void;
+  gotoPage: (page: number, reviewScan?: { matches: (course: XkCourse) => boolean; append: boolean }) => Promise<void>;
   loadAllSearch: () => Promise<void>;
   retrySearch: () => Promise<void>;
   error: string | null;
@@ -866,13 +816,17 @@ export interface XkWorkbench {
   canAdjustZy: (code: string, seq: string, targetZy: number) => boolean;
   stageCart: XkStageItem[];
   addToStage: (row: XkRow, flag: XkFlag, zy: number) => void;
+  addManyToStage: (items: XkStageItem[]) => number;
+  replaceStageCart: (items: XkStageItem[]) => void;
   removeFromStage: (code: string, seq: string) => void;
   updateStageItem: (code: string, seq: string, patch: { flag?: XkFlag; zy?: number }) => void;
   importStageItem: (item: XkStageItem) => void;
   savedDrafts: XkDraft[];
   saveDraft: (name: string) => void;
+  saveItemsAsDraft: (name: string, items: XkStageItem[]) => number;
   deleteDraft: (idx: number) => void;
   removeFromDraft: (idx: number, code: string, seq: string) => void;
+  updateDraftPreference: (idx: number, code: string, seq: string, zy: number) => void;
   saveCurrentAsDraft: (name: string) => void;
   exportDraft: (idx: number) => Promise<void>;
   importDraft: () => void;
@@ -889,11 +843,12 @@ export interface XkWorkbench {
   setProgress: (s: string | null) => void;
   refreshQueue: () => Promise<void>;
   previewItems: Array<SlotItem & { time: string }>;
-  previewIndex: Map<string, SlotItem[]>;
+  previewIndex: SlotIndex;
   semesterOverride: string | null;
   setSemesterOverride: (sem: string | null) => Promise<void>;
   semesterOptions: Array<{ value: string; label: string }>;
   plan: XkPlanItem[];
+  fetchPlanOfferings: (codes: string[]) => Promise<XkRow[]>;
   loadDetail: (code: string, teacherId?: string) => Promise<XkCourseDetail | null>;
   /** 官方教评（#31 xgpg AJAX，教师粒度 1-7 分分布）；key=课号 */
   // ratings: Record<string, XkRatingRow[]>;   // 【教评#31冻结】
@@ -1069,6 +1024,7 @@ export function useXkWorkbench(): XkWorkbench {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const draftSubmitInFlight = useRef(false);
+  const writeInFlight = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
 
   /** 学期栏唯一真源的同步写入（state + ref 同帧一致，select 不回跳） */
@@ -1247,19 +1203,24 @@ export function useXkWorkbench(): XkWorkbench {
   }, [status, runPipeline, setSemBar]);
 
   const runWrite = useCallback(
-    async (key: string, fn: () => Promise<{ ok: boolean; msg: string }>) => {
+    async (key: string, fn: (semester: string) => Promise<{ ok: boolean; msg: string }>) => {
+      const semester = semBarRef.current;
+      if (!semester || writeInFlight.current || draftSubmitInFlight.current) return;
+      const generation = genRef.current;
+      const isCurrent = () => semester === semBarRef.current && generation === genRef.current;
+      writeInFlight.current = true;
       setBusy(key);
       setToast(null);
       try {
-        const r = await fn();
-        setToast(r.msg);
+        const r = await fn(semester);
+        if (isCurrent()) setToast(r.msg);
       } catch (err) {
         logPageError("XK-WRITE", err);
-        setToast(explainNetworkError(err));
+        if (isCurrent()) setToast(explainNetworkError(err));
       } finally {
-        setBusy(null);
         levelCache = null; // 写操作可能改了一级课表（选上/退掉），refreshCore 内 fresh 重抓
-        void refreshCore(); // 写后轻量自愈：只刷右栏（一级课表+核心），左栏目录/状态不动
+        try { if (isCurrent()) await refreshCore(); }
+        finally { writeInFlight.current = false; setBusy(null); }
       }
     },
     [refreshCore],
@@ -1267,8 +1228,8 @@ export function useXkWorkbench(): XkWorkbench {
 
   const submit = useCallback(
     (code: string, seq: string, zy: number, flag: XkFlag) =>
-      runWrite(`submit-${code}-${seq}`, () =>
-        submitXkCourse(xkSession(), { code, seq, zy, flag }).then((res) => {
+      runWrite(`submit-${code}-${seq}`, (semester) =>
+        submitXkCourse(xkSession(), { semester, code, seq, zy, flag }).then((res) => {
           if (res.ok) void refreshVolRef.current?.(volPoolRef.current, true); // 提交后志愿统计必变，重拉
           return res;
         }),
@@ -1277,12 +1238,15 @@ export function useXkWorkbench(): XkWorkbench {
   );
   const drop = useCallback(
     (code: string, seq: string, isQueue: boolean) =>
-      runWrite(`drop-${code}-${seq}`, () => dropXkCourse(xkSession(), { code, seq, isQueue })),
+      runWrite(`drop-${code}-${seq}`, (semester) => dropXkCourse(xkSession(), { semester, code, seq, isQueue })),
     [runWrite],
   );
   const changeZy = useCallback(
     (code: string, seq: string, zy: number) =>
-      runWrite(`zy-${code}-${seq}`, () => changeXkVolunteer(xkSession(), { code, seq, zy })),
+      runWrite(`zy-${code}-${seq}`, async (semester) => {
+        try { return await changeXkVolunteer(xkSession(), { semester, code, seq, zy }); }
+        finally { if (semester === semBarRef.current) void refreshVolRef.current?.(volPoolRef.current, true); }
+      }),
     [runWrite],
   );
 
@@ -1455,6 +1419,11 @@ export function useXkWorkbench(): XkWorkbench {
   const [searchRunId, setSearchRunId] = useState(0);
   const [searchError, setSearchError] = useState<string | null>(null);
   const searchSeqRef = useRef(0);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const cancelSearch = useCallback(() => {
+    ++searchSeqRef.current;
+    searchAbortRef.current?.abort();
+  }, []);
   const searchMetaRef = useRef<XkSearchMeta | null>(null);
   const searchRows = useMemo(
     () => {
@@ -1477,10 +1446,11 @@ export function useXkWorkbench(): XkWorkbench {
   );
 
   const fetchXkPage = useCallback(
-    async (meta: XkSearchMeta, page: number) =>
+    async (meta: XkSearchMeta, page: number, signal?: AbortSignal) =>
       searchXkCourses(xkSession(), {
         semester: semBarRef.current ?? undefined,
         page,
+        signal,
         kch: meta.kch || undefined,
         kcm: meta.kcm || undefined,
         teacher: meta.teacher || undefined,
@@ -1520,6 +1490,8 @@ export function useXkWorkbench(): XkWorkbench {
 
   const newSearch = useCallback(
     async (meta: XkSearchMeta) => {
+      searchAbortRef.current?.abort();
+      const { signal } = searchAbortRef.current = new AbortController();
       const seq = ++searchSeqRef.current;
       searchMetaRef.current = meta;
       setSearchError(null);
@@ -1528,14 +1500,14 @@ export function useXkWorkbench(): XkWorkbench {
       try {
         if (isBrowsingMeta(meta)) {
           // 浏览模式：像教务网页一样只取用户要的那一页（挂载 = 第 1 页）
-          const r = await fetchXkPage(meta, 1);
+          const r = await fetchXkPage(meta, 1, signal);
           if (seq !== searchSeqRef.current) return;
           setSearchRaw(r.rows);
           setSearchPage(1);
           setSearchHasMore(r.hasMore);
           setSearchIncomplete(false);
           setSearchTotalRows(r.totalRows ?? 0);
-          if (r.totalPages) setSearchTotalPages(r.totalPages); // 模式切换必须刷新总页数，否则残留上个搜索的值
+          setSearchTotalPages(r.totalPages ?? 0);
           setSearchError(r.pageKind === "unknown" ? `教务返回异常页（首段: ${r.htmlHead}）` : null);
           setSearchState("ready");
           return;
@@ -1547,14 +1519,18 @@ export function useXkWorkbench(): XkWorkbench {
         // kch/kcm 双空 = 无过滤 = 教务返回全目录第 1 页（搜课号出一堆无关课的实锤根因）。
         const base = { ...meta };
         const kw = (meta.kcm || "").trim();
-        const p1 = await fetchXkPage(base, 1);
+        const p1 = await fetchXkPage(base, 1, signal);
         if (seq !== searchSeqRef.current) return;
         // 课程名 0 行且关键词非数字 → 教师名兜底重试一次（搜索框一框三用）
         let head = p1;
-        if (p1.rows.length === 0 && kw && !/^\d{4,}$/.test(kw)) {
-          const r2 = await fetchXkPage({ ...base, kcm: "", teacher: kw }, 1);
+        if (p1.pageKind !== "unknown" && p1.rows.length === 0 && kw && !/^\d{4,}$/.test(kw)) {
+          const r2 = await fetchXkPage({ ...base, kcm: "", teacher: kw }, 1, signal);
           if (seq !== searchSeqRef.current) return;
-          if (r2.rows.length > 0) head = r2;
+          if (r2.rows.length > 0) {
+            head = r2;
+            Object.assign(base, { kcm: "", teacher: kw });
+            searchMetaRef.current = base;
+          }
         }
         const tp = head.totalPages ?? 0;
         const locked = head.totalRows ?? 0; // 底部「共 N 条记录」——爬取完整性的锁死基准（用户定稿：先记死再核对）
@@ -1564,16 +1540,17 @@ export function useXkWorkbench(): XkWorkbench {
         // 绝不探测/重爬——课号搜索的深页教务返回无过滤首页课程（2026-09-03 实录：
         // 搜完一会「变回首页课程」），且 25 连发把代理 token 打满、后续搜索全卡死
         const exactCode = !kw && !!(meta.kch || "").trim();
-        const probeTo = exactCode ? 1 : tp > 0 ? (tp <= 25 ? tp : 5) : 25;
+        const probeTo = exactCode || !head.rows.length ? 1 : tp > 0 ? (tp <= 25 ? tp : 5) : 25;
         // 并发 + 20ms 微错峰（裸并发会被教务打挂——40/74 教训）+ 失败单页重试一次
         const crawlRest = (): Promise<Array<typeof head | null>> => Promise.all(Array.from({ length: probeTo - 1 }, (_, i) =>
           (async (): Promise<typeof head | null> => {
             await sleep(i * 20);
             try {
-              return await fetchXkPage(base, i + 2);
+              return await fetchXkPage(base, i + 2, signal);
             } catch {
               await sleep(150);
-              try { return await fetchXkPage(base, i + 2); } catch { return null; }
+              if (signal.aborted) return null;
+              try { return await fetchXkPage(base, i + 2, signal); } catch { return null; }
             }
           })()));
         let rest = probeTo >= 2 ? await crawlRest() : [];
@@ -1632,6 +1609,8 @@ export function useXkWorkbench(): XkWorkbench {
     if (searchState === "loading" || searchState === "loadingMore") return;
     const meta = searchMetaRef.current;
     if (!meta) return;
+    searchAbortRef.current?.abort();
+    const { signal } = searchAbortRef.current = new AbortController();
     const seq = ++searchSeqRef.current;
     setSearchState("loadingMore");
     // 路由只做一次：直接透传 meta（旧的重推导会把课号搜索的 kch 清空 → load-all 变全目录爬取）
@@ -1646,10 +1625,11 @@ export function useXkWorkbench(): XkWorkbench {
     const grab = async (i: number): Promise<XkCourse[] | null> => {
       await sleep((i % PAGE_POOL) * 30);
       try {
-        return (await fetchXkPage(base, i)).rows;
+        return (await fetchXkPage(base, i, signal)).rows;
       } catch {
         await sleep(150);
-        try { return (await fetchXkPage(base, i)).rows; } catch { return null; }
+        if (signal.aborted) return null;
+        try { return (await fetchXkPage(base, i, signal)).rows; } catch { return null; }
       }
     };
     // 一整轮补爬 [from..to]，合入 seen/added（去重安全，可重复调用）
@@ -1705,25 +1685,54 @@ export function useXkWorkbench(): XkWorkbench {
 
   /** 浏览模式翻页：用户点哪页爬哪页（1 个请求），绝不预取 */
   const gotoPage = useCallback(
-    async (page: number) => {
+    async (page: number, reviewScan?: { matches: (course: XkCourse) => boolean; append: boolean }) => {
       const meta = searchMetaRef.current;
       if (!meta || page < 1) return;
+      searchAbortRef.current?.abort();
+      const { signal } = searchAbortRef.current = new AbortController();
       const seq = ++searchSeqRef.current;
       setSearchState("loading");
       try {
-        const r = await fetchXkPage(meta, page);
+        let r = await fetchXkPage(meta, page, signal);
+        const added = [...r.rows];
+        const hasNext = () => r.hasMore || (r.totalPages ?? 0) > page;
+        for (let scanned = 1; reviewScan && r.pageKind !== "unknown" && hasNext()
+          && scanned < 5 && !r.rows.some(reviewScan.matches); scanned++) {
+          if (signal.aborted) return;
+          const next = await fetchXkPage(meta, page + 1, signal);
+          if (next.pageKind === "unknown" || !next.rows.length) break;
+          page++;
+          r = next;
+          added.push(...r.rows);
+        }
         if (seq !== searchSeqRef.current) return;
-        setSearchRaw(r.rows);
+        if (r.pageKind === "unknown" || (!r.rows.length && page > 1)) {
+          setSearchState("ready");
+          setSearchError(i18n("state.data.xkPageUnavailable"));
+          return;
+        }
+        if (reviewScan?.append) {
+          setSearchRaw(previous => [...new Map([...previous, ...added].map(course => [
+            `${course.code}/${normSeq(course.seq)}`, course,
+          ])).values()]);
+          setSearchLoadedTo(page);
+          setSearchIncomplete(hasNext());
+        } else {
+          setSearchRaw(r.rows);
+        }
         setSearchPage(page);
         setSearchHasMore(r.hasMore);
-        if (r.totalPages) setSearchTotalPages(r.totalPages);
-        setSearchError(r.pageKind === "unknown" ? `教务返回异常页（首段: ${r.htmlHead}）` : null);
+        setSearchTotalPages(r.totalPages ?? 0);
+        setSearchError(null);
         setSearchState("ready");
       } catch (err) {
-        failSearch(err, seq);
+        if (seq === searchSeqRef.current) {
+          setSearchState("ready");
+          setSearchError(explainNetworkError(err));
+        }
       }
     },
-    [status, fetchXkPage, failSearch],
+    [status, fetchXkPage],
   );
 
   const retrySearch = useCallback(async () => {
@@ -1839,6 +1848,87 @@ export function useXkWorkbench(): XkWorkbench {
     })());
     setToast(i18n("state.data.4a297091d7e8", { name: String(name) }));
   }, [stageCart, savedDrafts, persistDrafts]);
+  /** 将推荐组合等指定课程列表直接保存为草稿并立即切到该草稿预览 */
+  const saveItemsAsDraft = useCallback((name: string, items: XkStageItem[]): number => {
+    if (!items.length) return -1;
+    const base = savedDrafts.length >= 5 ? savedDrafts.slice(0, 4) : savedDrafts;
+    const next = [...base, { name, courses: items }];
+    persistDrafts(next);
+    const idx = next.length - 1;
+    setPreviewMode("draft");
+    setPreviewDraftIdx(idx);
+    setToast(i18n("state.data.4a297091d7e8", { name: String(name) }));
+    return idx;
+  }, [savedDrafts, persistDrafts]);
+  /** 批量加入暂存（自动去重并一次落盘） */
+  const addManyToStage = useCallback((items: XkStageItem[]): number => {
+    if (!items.length) return 0;
+    let added = 0;
+    setStageCart((prev) => {
+      const merged = [...prev];
+      for (const item of items) {
+        if (!merged.some((s) => s.code === item.code && String(s.seq || "0") === String(item.seq || "0"))) {
+          merged.push(item);
+          added += 1;
+        }
+      }
+      lsSet(LS.stage, merged);
+      return merged;
+    });
+    return added;
+  }, []);
+  /** 整表替换暂存箱（应用算法组合时去重并落盘） */
+  const replaceStageCart = useCallback((items: XkStageItem[]) => {
+    const deduped: XkStageItem[] = [];
+    for (const item of items) {
+      if (!deduped.some((s) => s.code === item.code && String(s.seq || "0") === String(item.seq || "0"))) {
+        deduped.push(item);
+      }
+    }
+    setStageCart(deduped);
+    lsSet(LS.stage, deduped);
+  }, []);
+  /** 懒加载培养方案课程的开课班次（单课展开或批量展开时按需拉取，按课号缓存不重复请求） */
+  const planOfferingsCacheRef = useRef<Map<string, XkCourse[]>>(new Map());
+  const fetchPlanOfferings = useCallback(async (codes: string[]): Promise<XkRow[]> => {
+    const sem = semBarRef.current ?? semester ?? undefined;
+    const uniqueCodes = [...new Set(codes.filter(Boolean))].slice(0, 30);
+    const knownByCode = new Map<string, XkCourse[]>();
+    for (const c of [...enrichedCatalog, ...searchRaw, ...Object.values(selDetail), ...candCatalog]) {
+      if (c.partial) continue;
+      const arr = knownByCode.get(c.code) ?? [];
+      if (!arr.some((x) => (x.seq || "0") === (c.seq || "0"))) arr.push(c);
+      knownByCode.set(c.code, arr);
+    }
+    const missing = uniqueCodes.filter((code) => !planOfferingsCacheRef.current.has(code) && !(knownByCode.get(code)?.length));
+    for (let i = 0; i < missing.length; i += 4) {
+      await Promise.all(missing.slice(i, i + 4).map(async (code) => {
+        try {
+          const res = await searchXkCourses(xkSession(), { semester: sem, kch: code });
+          planOfferingsCacheRef.current.set(code, res.rows.filter((r) => r.code === code));
+        } catch {
+          planOfferingsCacheRef.current.set(code, []);
+        }
+      }));
+      if (i + 4 < missing.length) await sleep(40);
+    }
+    const collected: XkCourse[] = [];
+    const seen = new Set<string>();
+    for (const code of uniqueCodes) {
+      const rowsForCode = planOfferingsCacheRef.current.get(code) ?? knownByCode.get(code) ?? [];
+      for (const c of rowsForCode) {
+        const k = `${c.code}_${c.seq || "0"}`;
+        if (!seen.has(k)) {
+          seen.add(k);
+          collected.push(attrMap.has(c.code) && !c.attr ? { ...c, attr: attrMap.get(c.code)! } : c);
+        }
+      }
+    }
+    if (!phase && collected.length) {
+      await refreshVol(collected.map((c) => ({ code: c.code, seq: c.seq || "0", department: c.department }))).catch(() => undefined);
+    }
+    return applyKnote(buildRows(collected, volDataRef.current, queueMap, selected, candidates, levelTypes), cacheGet<XkKnote>("xk-knote")?.data ?? {});
+  }, [semester, enrichedCatalog, searchRaw, selDetail, candCatalog, attrMap, phase, refreshVol, queueMap, selected, candidates, levelTypes]);
   const deleteDraft = useCallback((idx: number) => {
     persistDrafts(savedDrafts.filter((_, i) => i !== idx));
   }, [savedDrafts, persistDrafts]);
@@ -1859,6 +1949,17 @@ export function useXkWorkbench(): XkWorkbench {
     }]);
     setToast(i18n("state.data.993d797826cc", { name: String(name) }));
   }, [selected, savedDrafts, persistDrafts]);
+  const updateDraftPreference = useCallback((idx: number, code: string, seq: string, zy: number) => {
+    if (draftSubmitInFlight.current || ![1, 2, 3].includes(zy)) return;
+    setSavedDrafts(previous => {
+      const next = previous.map((draft, index) => index === idx ? {
+        ...draft,
+        courses: draft.courses.map(course => course.code === code && normSeq(course.seq) === normSeq(seq) ? { ...course, zy } : course),
+      } : draft);
+      lsSet(LS.drafts, next);
+      return next;
+    });
+  }, []);
   const exportDraft = useCallback(async (idx: number) => {
     const d = savedDrafts[idx];
     if (!d) return;
@@ -1887,18 +1988,13 @@ export function useXkWorkbench(): XkWorkbench {
       setToast(i18n("state.data.579d5468a97a", { value: String(e instanceof Error ? e.message : String(e)) }));
     }
   }, []);
-  /** 草稿差量提交：调整已有志愿、选入新课，最后逐项确认退选。 */
+  /** 差量比较使用教务快照，退选和退出候补全部确认后才开始写入。 */
   const submitDraft = useCallback(async (idx: number) => {
     const draft = savedDrafts[idx];
-    if (!draft || busy || draftSubmitInFlight.current) return;
+    if (!draft || busy || writeInFlight.current || draftSubmitInFlight.current) return;
     const semester = semBarRef.current;
     if (!semester || coreState !== "ready") {
       setToast(i18n("state.data.xkDraftNotReady"));
-      return;
-    }
-    const { toAdd, toDrop, adjustments, kept } = planXkDraft(selected, candidates, draft.courses);
-    if (!toAdd.length && !toDrop.length && !adjustments.length) {
-      setToast(i18n("state.data.4f59a9588280", { name: draft.name }));
       return;
     }
     const generation = genRef.current;
@@ -1910,56 +2006,84 @@ export function useXkWorkbench(): XkWorkbench {
     const assertSuccess = ({ ok, msg }: { ok: boolean; msg: string }) => {
       if (!ok) throw new Error(msg);
     };
-    const lines = [
-      i18n("state.data.3361c2cc7a9e", { count: kept }),
-      ...adjustments.map(({ course, to }) => i18n("state.data.xkDraftAdjustLine", { name: course.name || course.code, from: course.zy, to })),
-      toAdd.length ? i18n("state.data.9d6825c38899", { count: toAdd.length, courses: toAdd.map(c => c.name).join("、") }) : null,
-      toDrop.length ? i18n("state.data.661a5ba1d0ca", { count: toDrop.length, courses: toDrop.map(c => c.name).join("、") }) : null,
-    ].filter(Boolean).join("\n");
     draftSubmitInFlight.current = true;
     setBusy("promote");
     let started = false;
     try {
+      const session = xkSession();
+      const [official, waitlist] = await Promise.all([
+        getXkSelectedFull(session, { semester, requireTable: true }),
+        getQueueStatus(session, { semester }),
+      ]);
+      assertSemester();
+      const { toAdd, toDrop, toDropQueue, adjustments, kept } = planXkDraft(official, waitlist, draft.courses);
+      if (toAdd.some(course => official.some(row => row.withdrawLocked && row.code === course.code))) {
+        setToast(i18n("pages.zhjwxk.courses.lockedDraftConflict"));
+        return;
+      }
+      if (!toAdd.length && !toDrop.length && !toDropQueue.length && !adjustments.length) {
+        setToast(i18n("state.data.4f59a9588280", { name: draft.name }));
+        return;
+      }
+      const lines = [
+        i18n("state.data.3361c2cc7a9e", { count: kept }),
+        ...adjustments.map(({ course, to }) => i18n("state.data.xkDraftAdjustLine", { name: course.name || course.code, from: course.zy, to })),
+        toAdd.length ? i18n("state.data.9d6825c38899", { count: toAdd.length, courses: toAdd.map(c => c.name).join("、") }) : null,
+        toDrop.length ? i18n("state.data.661a5ba1d0ca", { count: toDrop.length, courses: toDrop.map(c => c.name).join("、") }) : null,
+        toDropQueue.length ? i18n("state.data.xkDraftQueueLine", { count: toDropQueue.length, courses: toDropQueue.map(c => c.name).join("、") }) : null,
+      ].filter(Boolean).join("\n");
       if (!(await confirmOk(i18nMsg("state.data.c49ed890d985", { name: draft.name, lines })))) {
         setToast(i18n("state.data.a37778f17c5f"));
         return;
       }
       assertSemester();
-      const session = xkSession();
-      started = true;
-      for (const { course, to } of adjustments) {
-        assertSemester();
-        setProgress(i18n("state.data.xkDraftAdjustLine", { name: course.name || course.code, from: course.zy, to }));
-        assertSuccess(await changeXkVolunteer(session, { semester, code: course.code, seq: course.seq, zy: to }));
-      }
-      // Keep existing courses until all requested additions have succeeded.
-      for (const [i, course] of toAdd.entries()) {
-        assertSemester();
-        setProgress(i18n("state.data.d84b6a7e9fbd", { value: i + 1, length: toAdd.length, name: course.name }));
-        assertSuccess(await submitXkCourse(session, { semester, code: course.code, seq: course.seq, zy: course.zy || 3, flag: course.flag }));
-        if (i + 1 < toAdd.length) await new Promise(r => setTimeout(r, 2000));
-      }
-      for (const [i, course] of toDrop.entries()) {
-        assertSemester();
+      for (const course of toDrop) {
         if (!(await confirmDanger(i18nMsg("state.data.5b1ff08354a0", { name: course.name, code: course.code, value: course.seq || "0" }), CONFIRM_DROP_COURSE))) {
           setToast(i18n("state.data.5e8ccd9c182a", { name: course.name }));
           return;
         }
         assertSemester();
+      }
+      for (const course of toDropQueue) {
+        if (!(await confirmDanger(i18nMsg("state.data.xkDraftExitQueue", { name: course.name }), CONFIRM_DROP_COURSE))) return;
+        assertSemester();
+      }
+      started = true;
+      for (const [i, course] of toDrop.entries()) {
+        assertSemester();
         setProgress(i18n("state.data.d8141ccb27fe", { value: i + 1, length: toDrop.length, name: course.name }));
         assertSuccess(await dropXkCourse(session, { semester, code: course.code, seq: course.seq, isQueue: false }));
-        if (i + 1 < toDrop.length) await new Promise(r => setTimeout(r, 1000));
       }
-      setToast(i18n("state.data.xkDraftCompleted", { name: draft.name, added: toAdd.length, dropped: toDrop.length, adjusted: adjustments.length, kept }));
+      for (const course of toDropQueue) {
+        assertSemester();
+        assertSuccess(await dropXkCourse(session, { semester, code: course.code, seq: course.seq, isQueue: true }));
+      }
+      for (const { course, to } of adjustments) {
+        assertSemester();
+        setProgress(i18n("state.data.xkDraftAdjustLine", { name: course.name || course.code, from: course.zy, to }));
+        assertSuccess(await changeXkVolunteer(session, { semester, code: course.code, seq: course.seq, zy: to }));
+      }
+      let queued = 0;
+      for (const [i, course] of toAdd.entries()) {
+        assertSemester();
+        setProgress(i18n("state.data.d84b6a7e9fbd", { value: i + 1, length: toAdd.length, name: course.name }));
+        const result = await submitXkCourse(session, { semester, code: course.code, seq: course.seq, zy: course.zy || 3, flag: course.flag });
+        assertSuccess(result);
+        if (result.where === "queue") queued++;
+        if (i + 1 < toAdd.length) await new Promise(r => setTimeout(r, 2000));
+      }
+      setToast(i18n("state.data.xkDraftCompleted", { name: draft.name, added: toAdd.length - queued, queued, dropped: toDrop.length, exited: toDropQueue.length, adjusted: adjustments.length, kept }));
     } catch (err) {
       setToast(i18n("state.data.d92ad0ceef64", { value: err instanceof Error ? err.message : String(err) }));
     } finally {
-      draftSubmitInFlight.current = false;
-      setProgress(null);
-      setBusy(null);
-      if (started) void refreshCore();
+      try { if (started) await refreshCore(); }
+      finally {
+        draftSubmitInFlight.current = false;
+        setProgress(null);
+        setBusy(null);
+      }
     }
-  }, [savedDrafts, busy, coreState, selected, candidates, refreshCore]);
+  }, [savedDrafts, busy, coreState, refreshCore]);
 
   const addManualEvent = useCallback((name: string, day: number, slot: number) => {
     if (!name.trim()) { setToast(i18n("state.data.88fb2fce716c")); return; }
@@ -2066,6 +2190,7 @@ export function useXkWorkbench(): XkWorkbench {
   }, [semester, uiLocale]);
 
   const setSemesterOverride = useCallback(async (sem: string | null) => {
+    if (sem && sem !== semBarRef.current) cancelSearch();
     setSemesterOverrideState(sem);
     // ── 打断重启（用户指令：中间一旦被打断都要从头来）──
     // generation+1：在途 level/core/catalog/vol 结果 resolve 后比对代数一律丢弃；
@@ -2084,6 +2209,7 @@ export function useXkWorkbench(): XkWorkbench {
     lastVolSyncRef.current = 0;
     setLevelTypes({});
     setPlan([]);
+    planOfferingsCacheRef.current.clear();
     setQueueMap({});
     setSelected([]);
     setCandidates([]);
@@ -2093,7 +2219,7 @@ export function useXkWorkbench(): XkWorkbench {
       // 回到系统学期：refresh 内解析 p_xnxq 并写回学期栏（带代数检查）
       await refresh(false);
     }
-  }, [status, runPipeline, refresh]);
+  }, [status, runPipeline, refresh, cancelSearch]);
 
   const loadDetail = useCallback(async (code: string, teacherId?: string): Promise<XkCourseDetail | null> => {
     // 同课号多班次（不同教师各自 teacherId）必须按 (code, teacherId) 定位——
@@ -2134,13 +2260,17 @@ export function useXkWorkbench(): XkWorkbench {
       previewMode === "selected"
         ? [...selected.map((s) => ({ name: s.name, code: s.code, seq: s.seq, time: s.time })), ...candidates.filter((c) => !selected.some((s) => s.code === c.code)).map((c) => ({ name: c.name, code: c.code, seq: c.seq, time: c.time }))]
         : previewMode === "stage"
-          ? stageCart.map((s) => ({ name: s.name, code: s.code, seq: s.seq, time: s.time }))
-          : (savedDrafts[previewDraftIdx]?.courses ?? []).map((s) => ({ name: s.name, code: s.code, seq: s.seq, time: s.time }));
-    const all = [...src2, ...manualEvents.map((e) => ({ name: e.name, code: e.code, seq: e.seq, time: e.time, manual: true as const }))];
-    return all;
-  }, [previewMode, previewDraftIdx, selected, candidates, stageCart, savedDrafts, manualEvents]);
+          ? stageCart.map((s) => ({ name: s.name, code: s.code, seq: s.seq, time: s.time, note: s.note }))
+          : (savedDrafts[previewDraftIdx]?.courses ?? []).map((s) => ({ name: s.name, code: s.code, seq: s.seq, time: s.time, note: s.note }));
+    const bySection = new Map(courses.map(row => [`${row.c.code}/${normSeq(row.c.seq)}`, row]));
+    const resolved = src2.map(item => {
+      const section = bySection.get(`${item.code}/${normSeq(item.seq)}`);
+      return { ...item, time: section?.time || item.time, note: item.note || section?.note };
+    });
+    return [...resolved, ...manualEvents];
+  }, [previewMode, previewDraftIdx, selected, candidates, stageCart, savedDrafts, manualEvents, courses]);
   const previewIndex = useMemo(() => {
-    const idx = new Map<string, SlotItem[]>();
+    const idx: SlotIndex = new Map();
     buildSlotIndex(previewItems, idx);
     return idx;
   }, [previewItems]);
@@ -2148,9 +2278,10 @@ export function useXkWorkbench(): XkWorkbench {
   return {
     semester, selected, candidates, phase, queueMap, catalog, volMap, levelTypes,
     coreState, queueState, volState, volLastSync: lastVolSyncRef.current, refreshVol, error, busy, toast,
-    refresh, submit, drop, changeZy, setToast, addManualEventRange,
-    courses, canAdjustZy, stageCart, addToStage, removeFromStage, updateStageItem, importStageItem,
-    savedDrafts, saveDraft, deleteDraft, removeFromDraft, saveCurrentAsDraft, exportDraft, importDraft, submitDraft,
+    refresh, submit, drop, changeZy, setToast, addManualEventRange, cancelSearch,
+    courses, canAdjustZy, stageCart, addToStage, addManyToStage, replaceStageCart, removeFromStage, updateStageItem, importStageItem,
+    savedDrafts, saveDraft, saveItemsAsDraft, deleteDraft, removeFromDraft, updateDraftPreference, saveCurrentAsDraft, exportDraft, importDraft, submitDraft,
+    fetchPlanOfferings,
     manualEvents, addManualEvent, removeManualEvent, clearManualEvents,
     previewMode, previewDraftIdx, setPreview, progress, setProgress, refreshQueue, previewItems, previewIndex, searchTotalRows,
     semesterOverride, setSemesterOverride, semesterOptions, loadDetail, plan,
@@ -2320,7 +2451,7 @@ export function seedPreviewData(): () => void {
   const undo = [...entries].map(([key, entry]) => cacheSeedPreview(key, entry.data));
   const previous = cache;
   const sample = entries.get("learn")!.data as LearnBundle;
-  cache = { key: "current", ts: Number.MAX_SAFE_INTEGER, promise: Promise.resolve(sample), data: sample };
+  cache = { key: "current", ts: Number.MAX_SAFE_INTEGER, data: sample };
   return () => { for (const restore of undo.reverse()) restore(); cache = previous; };
 }
 

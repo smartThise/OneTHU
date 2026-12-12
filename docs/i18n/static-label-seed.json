@@ -1756,6 +1756,50 @@
       "zh-CN": "重新安装",
       "en-US": "Reinstall"
     },
+    "pages.zhjwxk.courses.favoritesOnly": {
+      "zh-CN": "只看收藏",
+      "en-US": "Favorites only"
+    },
+    "pages.zhjwxk.courses.anyReviewCount": {
+      "zh-CN": "不限评价条数",
+      "en-US": "Any review count"
+    },
+    "pages.zhjwxk.courses.moreReviewPages": {
+      "zh-CN": "查看后续页评价",
+      "en-US": "Find reviews on later pages"
+    },
+    "pages.zhjwxk.courses.favoriteSection": {
+      "zh-CN": "收藏教学班",
+      "en-US": "Favorite section"
+    },
+    "pages.zhjwxk.courses.volunteerTab": {
+      "zh-CN": "志愿调整",
+      "en-US": "Preferences"
+    },
+    "pages.zhjwxk.courses.noVolunteerCourses": {
+      "zh-CN": "暂无已选课程",
+      "en-US": "No enrolled courses"
+    },
+    "pages.zhjwxk.courses.unknownVolunteerRank": {
+      "zh-CN": "档位待确认",
+      "en-US": "Rank pending"
+    },
+    "pages.zhjwxk.courses.showWeekends": {
+      "zh-CN": "显示周末",
+      "en-US": "Show weekends"
+    },
+    "pages.zhjwxk.courses.hideWeekends": {
+      "zh-CN": "隐藏周末",
+      "en-US": "Hide weekends"
+    },
+    "pages.zhjwxk.courses.lockedDraftConflict": {
+      "zh-CN": "草稿与不可退选课程冲突",
+      "en-US": "Draft conflicts with a locked course"
+    },
+    "pages.zhjwxk.courses.withdrawLocked": {
+      "zh-CN": "不可退选",
+      "en-US": "Cannot withdraw"
+    },
     "pages.zhjwxk.courses.noticeTitle": {
       "zh-CN": "跨校课程选课说明",
       "en-US": "Cross-university course guidance"

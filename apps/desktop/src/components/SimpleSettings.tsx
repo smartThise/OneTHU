@@ -42,7 +42,8 @@ export function SimpleSettings() {
  {phone?<Card><MobileLayoutChoice/></Card>:null}
  <PrivacySettings/>
  <OhModelSourceCard/>
- <Card><SettingsRow title={i18n("components.simplesettings.ac794a015ee3")} sub={i18n("components.simplesettings.49454b147354")} control={<Btn variant="outline" onClick={replayOnboarding}>{i18n("components.simplesettings.7c4b06e07cb4")}</Btn>}/>
+ <Card><SettingsRow title={i18n("components.simplesettings.forceRefreshTitle")} sub={i18n("components.simplesettings.forceRefreshSub")} control={<Btn variant="outline" onClick={()=>window.location.reload()}>{i18n("components.layout.forceRefreshBtn")}</Btn>}/>
+ <SettingsRow title={i18n("components.simplesettings.ac794a015ee3")} sub={i18n("components.simplesettings.49454b147354")} control={<Btn variant="outline" onClick={replayOnboarding}>{i18n("components.simplesettings.7c4b06e07cb4")}</Btn>}/>
  <SettingsRow title={i18n("components.simplesettings.99e398c6de5c")} sub={user?.displayName??i18n("components.simplesettings.0a01eee1cd37")} control={<Btn variant="ghost" onClick={()=>void logout()}>{i18n("components.simplesettings.3ab8cc15939f")}</Btn>}/></Card>
  <Card><Stack gap={3}><Text slot="title">{i18n("components.simplesettings.230b7d15300f")}</Text>
  <Input aria-label={i18n("components.simplesettings.d94c3fb87662")} placeholder={i18n("components.simplesettings.f9ae83ae1e0f")} value={baseUrl} onChange={setBaseUrl}/>

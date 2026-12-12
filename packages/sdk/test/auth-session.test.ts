@@ -51,6 +51,43 @@ test('Info service recovery proves the same account with GET and rejects expired
   assert(school.calls.every(request=>request.method==='GET'));
   assert.equal(sdk.session.username,'12345678');
 });
+test('teaching feedback preparation redeems the official roaming result and verifies the student page',async t=>{
+  const dir=await temporary(t),school=fakeSchool();
+  const origin='https://jxgl.cic.tsinghua.edu.cn';
+  const upstream='http://jxgl.cic.tsinghua.edu.cn';
+  const home='/jxpg/f/xs/main';
+  const login='/jxpg/f/loginon';
+  const requests:string[]=[];
+  let redeemed=false;
+  const sdk=await createNodeSession({dataDir:dir,fetch:(async(raw:string,init:RequestInit={})=>{
+    const url=new URL(webvpnDecodeUrl(raw)??raw);
+    assert.equal(init.method??'GET','GET');
+    if(url.pathname.endsWith('/onlineAppRedirect')){
+      assert.equal(url.searchParams.get('yyfwid'),'0D8B99BA23FD2BA22428D9C8AA0AB508');
+      requests.push('portal');
+      return Response.json({object:{roamingurl:upstream+home+'?ticket=fixture'}});
+    }
+    if(url.origin===upstream&&url.pathname===home){
+      if(url.searchParams.get('ticket')==='fixture'){
+        requests.push('redeem');
+        redeemed=true;
+        return new Response(null,{status:302,headers:{location:upstream+home}});
+      }
+      requests.push('student');
+      return redeemed
+        ? new Response('<title>主页 -清华大学学生课程学习反馈系统</title><a href="/jxpg/f/jxpg/wj/xs/pgkcList">反馈问卷填写</a>')
+        : new Response(null,{status:302,headers:{location:upstream+login}});
+    }
+    if(url.origin===upstream&&url.pathname===login)return new Response('<title>请登录</title>');
+    return school.fetch(raw,init);
+  }) as typeof fetch});
+  t.after(()=>sdk.close());
+  await sdk.restore();
+  await sdk.ensureCampusService(origin);
+  assert.deepEqual(requests,['student','portal','redeem','student']);
+  await sdk.ensureCampusService(origin);
+  assert.deepEqual(requests,['student','portal','redeem','student','student']);
+});
 test('browser service preparation uses only existing SSO confirmation and never passwords or account initialization',async t=>{
  for(const mode of ['confirm','password','uninitialized']){
   const dir=await temporary(t),school=fakeSchool(),requests:{path:string;method:string;body:string}[]=[];let confirmed=false;

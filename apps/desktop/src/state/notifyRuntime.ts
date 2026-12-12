@@ -9,7 +9,8 @@
  * 因此「什么时候算一次」这件最容易出错的事可以在 Node 里直测。
  */
 import { getHwRemindState } from "./hwRemind.js";
-import { buildNotifyPlan, type NotifyPlanItem, type PlanHomework, type PlanScheduleEntry } from "./notifyPlan.js";
+import { buildNotifyPlan, type NotifyPlanItem, type PlanEventEntry, type PlanHomework, type PlanScheduleEntry } from "./notifyPlan.js";
+import { buildLiveCapsulePayload, liveCapsuleSignature } from "./liveCapsule.js";
 import { createNotifyScheduler, type NotifyInvoke } from "./notifyScheduler.js";
 import { loadNotifySettings } from "./notifySettings.js";
 import { createSyncer } from "./displaySyncer.js";
@@ -17,9 +18,11 @@ import { createSyncer } from "./displaySyncer.js";
 export interface NotifyRuntimeDeps {
   invoke: NotifyInvoke;
   backendAvailable: boolean;
+  /** Android 原生灵动胶囊是否可用（仅 Android 端开启，避免影响桌面与其他测试） */
+  capsuleAvailable?: boolean;
   onError?: (m: string) => void;
   /** 计划输入来源（应用启动时传 collectNotifyInputs；测试注入假数据） */
-  collect: (now: number) => { schedule: PlanScheduleEntry[]; homework: PlanHomework[] };
+  collect: (now: number) => { schedule: PlanScheduleEntry[]; events?: PlanEventEntry[]; homework: PlanHomework[] };
   /** 数据变化订阅（应用启动时传 subscribeNotifySources；测试注入假订阅） */
   subscribe: (fn: () => void) => () => void;
   /** 测试用：缩短防抖与定时间隔 */
@@ -36,7 +39,7 @@ export interface NotifySyncSummary {
 
 export interface NotifyRuntime {
   /** 立即重算并对齐（设置页按钮 / 启动时调用），返回本次排程统计 */
-  syncNow: () => Promise<NotifySyncSummary>;
+  syncNow: (opts?: { clearCapsuleMute?: boolean }) => Promise<NotifySyncSummary>;
   /** 当前计划快照（设置页「即将提醒」预览） */
   plan: () => NotifyPlanItem[];
   stop: () => void;
@@ -51,20 +54,50 @@ export function createNotifyRuntime(deps: NotifyRuntimeDeps): NotifyRuntime {
 
   let lastPlan: NotifyPlanItem[] = [];
   let lastSummary: NotifySyncSummary = { scheduled: 0, cancelled: 0 };
+  let lastCapsuleSig = "";
+  let pendingClearMute = false;
+
+  async function syncCapsule(
+    inputs: { schedule: PlanScheduleEntry[]; events?: PlanEventEntry[]; homework: PlanHomework[] },
+    settings: ReturnType<typeof loadNotifySettings>,
+    now: number,
+  ): Promise<void> {
+    if (!deps.capsuleAvailable) return;
+    const clearMute = pendingClearMute;
+    pendingClearMute = false;
+    const payload = buildLiveCapsulePayload({
+      schedule: inputs.schedule,
+      events: inputs.events,
+      homework: inputs.homework,
+      settings,
+      now,
+      clearMute,
+    });
+    const sig = liveCapsuleSignature(payload);
+    if (!clearMute && sig === lastCapsuleSig) return;
+    try {
+      await deps.invoke("notify_capsule_sync", { payload: JSON.stringify(payload) });
+      lastCapsuleSig = sig;
+    } catch (e) {
+      deps.onError?.(`capsule-sync: ${String(e).slice(0, 120)}`);
+    }
+  }
 
   async function apply(
-    inputs: { schedule: PlanScheduleEntry[]; homework: PlanHomework[] },
+    inputs: { schedule: PlanScheduleEntry[]; events?: PlanEventEntry[]; homework: PlanHomework[] },
     now: number,
   ): Promise<NotifySyncSummary> {
     const settings = loadNotifySettings();
     if (!settings.enabled) {
       const r = await scheduler.cancelAll();
+      await syncCapsule(inputs, settings, now);
       lastPlan = [];
       lastSummary = { scheduled: 0, cancelled: r.cancelled, skipped: r.skipped, error: r.error };
       return lastSummary;
     }
     const plan = buildNotifyPlan({
       schedule: inputs.schedule,
+      events: inputs.events,
       homework: inputs.homework,
       remind: getHwRemindState(),
       settings,
@@ -72,6 +105,7 @@ export function createNotifyRuntime(deps: NotifyRuntimeDeps): NotifyRuntime {
     });
     lastPlan = plan;
     const r = await scheduler.sync(plan);
+    await syncCapsule(inputs, settings, now);
     lastSummary = { scheduled: r.scheduled, cancelled: r.cancelled, skipped: r.skipped, error: r.error };
     return lastSummary;
   }
@@ -88,7 +122,8 @@ export function createNotifyRuntime(deps: NotifyRuntimeDeps): NotifyRuntime {
   });
 
   return {
-    syncNow: async () => {
+    syncNow: async (opts) => {
+      if (opts?.clearCapsuleMute) pendingClearMute = true;
       await syncer.syncNow();
       return lastSummary;
     },

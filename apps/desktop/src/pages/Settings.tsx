@@ -12,9 +12,10 @@ import {
   wallpaperDay,
   wallpaperNight,
 } from "../state/wallpaper.js";
-import { useExplorerState, allTabs } from "../state/explorer.js";
+import { useExplorerState, allTabs, closeSettings, openTab } from "../state/explorer.js";
 import { WallpaperLibrary } from "../components/explorer/WallpaperLibrary.js";
 import { getGlassLevel, glassLevels, setGlassLevel, subscribeGlassLevel, type GlassLevel } from "../lib/glassLevel.js";
+import { getOpticalRefraction, setOpticalRefraction, subscribeOpticalRefraction } from "../lib/opticalRefraction.js";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useIsPhone } from "../state/phoneSheets.js";
 import { MobileLayoutChoice } from "../components/MobileLayoutChoice.js";
@@ -22,6 +23,7 @@ import { loadTabLayout, saveTabLayout, type TabLayout } from "../lib/tabLayout.j
 import type { ReactNode } from "react";
 import { Card, SectionHead, Switch } from "../components/Layout.js";
 import { setTabLayoutDefault, useTabLayoutDefault } from "../state/tabLayout.js";
+import { isLiquidShellHost, setMacShellPref, useMacShellPref, type MacShellStyle } from "../state/macShell.js";
 import { SoftwareUpdateSection } from "../components/SoftwareUpdateSection.js";
 import { ExtHwSettingsSection } from "../components/ExtHwSettingsSection.js";
 import { TabManageModal } from "../components/TabManageModal.js";
@@ -109,11 +111,13 @@ defineSearchRows([
   { id: "set-wallpaper", tab: "外观", section: "外观", get title() { return i18n("pages.settings.bbaa9f06378b"); }, aliases: ["墙纸", "背景", "背景图", "动态壁纸", "上传壁纸", "壁纸库"], get desc() { return i18n("pages.settings.46ec3a81bd34"); } , breadcrumb: ["设置", "外观", "外观", "壁纸"] },
   { id: "set-wallpaper-sound", tab: "外观", section: "外观", get title() { return i18n("pages.settings.b34bc798190c"); }, aliases: ["视频壁纸声音", "壁纸静音"], get desc() { return i18n("pages.settings.4e66e6c598d5"); } , breadcrumb: ["设置", "外观", "外观", "动态壁纸声音"] },
   { id: "set-tabbar-style", tab: "外观", section: "外观", get title() { return i18n("pages.settings.1d08854948f4"); }, aliases: ["标签栏", "竖栏", "横栏", "标签栏默认"], get desc() { return i18n("pages.settings.a6514da1828c"); } , breadcrumb: ["设置", "外观", "外观", "标签栏样式"] },
-  { id: "set-glass-level", tab: "外观", section: "外观", get title() { return i18n("pages.settings.865d7ae4c9e6"); }, aliases: ["玻璃", "材质", "毛玻璃", "透明", "透彻", "玻璃质感"], get desc() { return i18n("pages.settings.c85fea7bf89f"); } , breadcrumb: ["设置", "外观", "外观", "玻璃程度"] },
+  { id: "set-glass-level", tab: "外观", section: "外观", get title() { return i18n("pages.settings.865d7ae4c9e6"); }, aliases: ["玻璃", "材质", "毛玻璃", "实心", "磨砂", "雾面", "玻璃质感"], get desc() { return i18n("pages.settings.c85fea7bf89f"); } , breadcrumb: ["设置", "外观", "外观", "玻璃程度"] },
+  { id: "set-glass-refraction", tab: "外观", section: "外观", get title() { return i18n("pages.settings.24aca43c3753"); }, aliases: ["折射", "光学折射", "玻璃性能", "边缘折射", "GPU"], get desc() { return i18n("pages.settings.fbc2a8b1d265"); } , breadcrumb: ["设置", "外观", "外观", "光学折射"] },
   { id: "set-dyn-color", tab: "外观", section: "外观", get title() { return i18n("pages.settings.3d5af6644ab2"); }, aliases: ["动态取色", "壁纸取色", "系统取色", "动态颜色"], get desc() { return i18n("pages.settings.3c23082caeac"); } , breadcrumb: ["设置", "外观", "外观", "跟随系统取色"] },
   { id: "set-capsule-tap", tab: "功能", section: "工作空间", get title() { return i18n("pages.settings.464f0207d4ff"); }, aliases: ["胶囊", "胶囊默认动作", "搜索与胶囊", "底栏胶囊"], get desc() { return i18n("pages.settings.1354e42a5f65"); } , breadcrumb: ["设置", "功能", "工作空间", "点击胶囊默认打开"] },
   { id: "set-search-history", tab: "功能", section: "工作空间", get title() { return i18n("pages.settings.461301d93770"); }, aliases: ["搜索历史", "清空搜索记录"], get desc() { return i18n("pages.settings.b953890db0b9"); } , breadcrumb: ["设置", "功能", "工作空间", "最近搜索记录"] },
   { id: "set-geek", tab: "功能", section: "极客模式", get title() { return i18n("pages.settings.53b5c5c16016"); }, aliases: ["极客", "探索浏览器", "playwright", "浏览器自动化"], get desc() { return i18n("pages.settings.931d5e245827"); } , breadcrumb: ["设置", "功能", "极客模式", "极客模式（浏览器探索）"] },
+  { id: "set-gateway", tab: "功能", section: "校园网关", get title() { return i18n("gateway.navLabel"); }, aliases: ["网关", "超级代理", "校园代理", "系统代理", "gateway", "proxy", "微信续接"], get desc() { return i18n("gateway.navNote"); }, breadcrumb: ["设置", "功能", "校园网关", "校园网关"], go: () => { closeSettings(); openTab("gateway"); } },
   { id: "set-geek-download", tab: "功能", section: "极客模式", get title() { return i18n("pages.settings.46195ccac72d"); }, aliases: ["playwright 下载", "下载浏览器", "浏览器环境"], get desc() { return i18n("pages.settings.4c2f3a5e0a01"); } , breadcrumb: ["设置", "功能", "极客模式", "探索浏览器环境"], landOn: { section: "极客模式", get note() { return i18n("pages.settings.52af44747494"); } } },
   { id: "set-home-layout", tab: "外观", section: "首页布局", get title() { return i18n("pages.settings.e7fd632d4dec"); }, aliases: ["首页", "卡片顺序"], get desc() { return i18n("pages.settings.853b03f039d3"); } , breadcrumb: ["设置", "外观", "首页布局", "首页布局"] },
   { id: "set-favs", tab: "功能", section: "收藏夹", get title() { return i18n("pages.settings.796d20e91588"); }, aliases: ["收藏", "导入收藏", "导出收藏"], get desc() { return i18n("pages.settings.da4f90828ea3"); } , breadcrumb: ["设置", "功能", "收藏夹", "收藏夹"] },
@@ -471,6 +475,20 @@ export function SettingsPage() {
         <WidgetSettingsSection />
       </Card>
       </SettingsGroup>
+      <SettingsGroup tab="功能" active={tab} section="校园网关">
+      <SectionHead id="row-set-gateway" title={i18n("gateway.navLabel")} />
+      <Card>
+        <SettingsRow
+          title={i18n("gateway.title")}
+          sub={i18n("gateway.openPageDesc")}
+          control={
+            <Btn variant="outline" size="sm" onClick={() => { closeSettings(); openTab("gateway"); }}>
+              {i18n("gateway.openPage")}
+            </Btn>
+          }
+        />
+      </Card>
+      </SettingsGroup>
       <SettingsGroup tab="功能" active={tab} section="极客模式">
       <SectionHead title={i18n("pages.settings.ef5a51b132b3")} />
       <GeekSection />
@@ -673,6 +691,7 @@ function AppearanceSection(): ReactNode {
 
   const snap = useThemes();
   const glass = useSyncExternalStore(subscribeGlassLevel, getGlassLevel, getGlassLevel);
+  const opticalRefraction = useSyncExternalStore(subscribeOpticalRefraction, getOpticalRefraction, getOpticalRefraction);
   /* 跟随系统昼夜：白天/黑夜各自可指定一张背景（空 = 沿用常驻壁纸）。 */
   const wallSlots = useSyncExternalStore(subscribeWallpaper, () => `${wallpaperDay() ?? ""}|${wallpaperNight() ?? ""}`);
   const [wallDay = "", wallNight = ""] = wallSlots.split("|");
@@ -683,6 +702,8 @@ function AppearanceSection(): ReactNode {
   /* 手机端（dev-explorer 二轮 A1）：手机只有横标签页——横/竖栏选项不渲染（TabDrawer 分段同款） */
   const isPhone = typeof document !== "undefined" && document.documentElement.classList.contains("is-phone");
   const tabLayoutDefault = useTabLayoutDefault();
+  const macShellPref = useMacShellPref();
+  const liquidHost = isLiquidShellHost();
   /* 动态取色（§3.4）：原生探活一次决定开关是否可用。
      桌面与 Android < 12 都返回"不可用"——此时开关置灰而不是隐藏，让用户知道原因。 */
   const [dyn, setDyn] = useState(isDynamicEnabled());
@@ -725,9 +746,27 @@ function AppearanceSection(): ReactNode {
   const themes = [{ id: "", name: i18n("pages.settings.78c3900fe08f") }, ...visibleThemeDefs.map((t) => ({ id: t.id, name: t.dark ? i18n("pages.settings.b3aa4945927f", { name: String(t.name) }) : t.name }))];
   return (
     <Stack gap={4}>
+      {/* 跨平台液态玻璃壳切换（macOS / Windows / Android）：新一代液态玻璃壳（默认）｜经典壳 */}
+      {liquidHost ? (
+        <SettingsRow id="row-set-mac-shell"
+          title={i18n("macShell.settingTitle")}
+          sub={i18n("macShell.settingSub")}
+          control={
+            <Segment
+              size="sm"
+              value={macShellPref}
+              onChange={(v) => setMacShellPref(v as MacShellStyle)}
+              options={[
+                { value: "tahoe", label: i18n("macShell.styleTahoe") },
+                { value: "classic", label: i18n("macShell.styleClassic") },
+              ]}
+            />
+          }
+        />
+      ) : null}
       {/* 标签栏默认样式：横版（顶部一排）｜竖版（左侧栏）；标签栏上的切换钮可随时改，这里定的是默认值。
           手机（A1）：手机只能横标签页（竖栏永不出现），这一行整块不渲染。 */}
-      {isPhone ? null : (
+      {isPhone || (liquidHost && macShellPref === "tahoe") ? null : (
         <SettingsRow id="row-set-tabbar-style"
           title={i18n("pages.settings.1d08854948f4")}
           sub={i18n("pages.settings.a614894c6a8c")}
@@ -754,6 +793,21 @@ function AppearanceSection(): ReactNode {
             value={glass}
             onChange={(v) => setGlassLevel(v as GlassLevel)}
             options={glassLevels().map((g) => ({ value: g.id, label: g.label }))}
+          />
+        }
+      />
+      {/* 光学折射：与毛玻璃材质分离。只在三种玻璃档可用；关闭后只保留 blur/saturate。 */}
+      <SettingsRow id="row-set-glass-refraction"
+        title={i18n("pages.settings.24aca43c3753")}
+        sub={glass === "balanced"
+          ? i18n("pages.settings.26773d0dd656")
+          : i18n("pages.settings.fbc2a8b1d265")}
+        control={
+          <Switch
+            on={glass !== "balanced" && opticalRefraction}
+            onChange={(v) => setOpticalRefraction(v)}
+            disabled={glass === "balanced"}
+            label={i18n("pages.settings.24aca43c3753")}
           />
         }
       />

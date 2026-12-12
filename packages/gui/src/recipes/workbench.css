@@ -25,6 +25,20 @@ html:root .ex-bbar-center .ohx-capsule {
   padding-inline: var(--og-space-4);
 }
 html:root .ex-bbar-center .ohx-capsule:hover { border-color: var(--og-line-2); }
+/* 顶部搜索胶囊是搜索输入的外壳：玻璃皮肤下必须和周围的玻璃栏处于同一条材质轴，
+   否则就是浮在磨砂栏上的一块实心白贴纸（用户口径「透明而没有模糊效果」）。
+   外壳吃阅读面填充 + 背景模糊；内部 input / 占位文字仍透明，靠 --og-content-* 保证对比。 */
+html:root[data-og-skin="glass"] .ex-bbar-center .ohx-capsule {
+  background: var(--og-fill-reading);
+  border-color: var(--og-line-2);
+  box-shadow: var(--og-material-shadow);
+  backdrop-filter: var(--og-reading-blur);
+  -webkit-backdrop-filter: var(--og-reading-blur);
+}
+html:root[data-og-skin="glass"] .ex-bbar-center .ohx-capsule:is(:hover, .is-hold, .is-open) {
+  background: var(--og-fill-overlay);
+  border-color: var(--og-accent);
+}
 html:root .ex-bbar-btn { min-height: var(--og-ctl-h-lg); }
 html:root #ex-bbar-onego-btn { background: var(--og-action); color: var(--og-action-on); border-radius: var(--og-radius-control); padding-inline: var(--og-space-5); }
 html:root #ex-bbar-onego-btn:hover { background: var(--og-action-hover); }
@@ -321,12 +335,44 @@ html:root .ohx-hit { flex-shrink: 0; flex-wrap: wrap; }
 html:root .ohx-hit-sub { white-space: normal; overflow-wrap: anywhere; flex-basis: 100%; order: 1; }
 html:root .ohx-hit-tag { margin-left: auto; }
 html:root .ohx-history { max-height: 40%; overflow: auto; }
-html:root.is-phone .ex-sheet { padding: var(--og-space-3); min-height: min(var(--og-workbench-sheet-min), calc(100dvh - var(--og-safe-top))); }
+html:root.is-phone .ex-sheet {
+  padding: var(--og-space-3);
+  min-height: 0;
+  transition: transform var(--og-dur-3) var(--og-ease-spring);
+  will-change: transform;
+}
 html:root.is-phone .ex-sheet-head { flex-wrap: wrap; padding: var(--og-space-2); }
 html:root.is-phone .ex-sheet-head .ex-sec-head-note { display: none; }
-html:root.is-phone .ex-sheet.is-mob-half { height: min(60dvh, calc(100dvh - var(--og-safe-top))); }
-html:root.is-phone .ex-sheet.is-mob-full { height: calc(100dvh - var(--og-safe-top)); }
-html:root.is-phone .onepage-sheet { max-height: calc(100dvh - var(--og-workbench-header-h) - var(--og-safe-top) - var(--og-safe-bottom) - var(--og-space-3)); }
+/* 手机抽屉与 OnePage 仅保留两态（占满全屏 ⟷ 下拉收起），彻底消除卡在 60vh 中间态 */
+html:root.is-phone .ex-sheet.is-mob-half,
+html:root.is-phone .ex-sheet.is-mob-full {
+  height: calc(100dvh - var(--og-safe-top));
+  max-height: none;
+  bottom: 0;
+}
+html:root.is-phone .onepage-sheet {
+  bottom: 0;
+  z-index: var(--og-z-board-editor);
+  height: calc(100dvh - var(--og-safe-top));
+  max-height: none;
+  padding-bottom: var(--og-safe-bottom);
+  border-radius: var(--og-mac-ios-sheet-radius) var(--og-mac-ios-sheet-radius) 0 0;
+  transition: transform var(--og-dur-3) var(--og-ease-spring);
+  will-change: transform;
+}
+html:root.is-phone .onepage-sheet.is-mob-half,
+html:root.is-phone .onepage-sheet.is-mob-full {
+  height: calc(100dvh - var(--og-safe-top));
+}
+html:root.is-phone :is(.ex-sheet, .onepage-sheet).is-mob-drag {
+  animation: none;
+  transition: none;
+}
+html:root.is-phone :is(.ex-sheet, .onepage-sheet).is-mob-dismissing {
+  animation: none;
+  transition: transform var(--og-dur-2) var(--og-ease-decelerate);
+  pointer-events: none;
+}
 
 html:root .explorer-ctxmenu { max-width: calc(100vw - var(--og-space-4) * 2); max-height: calc(100dvh - var(--og-space-4) * 2); overflow: auto; }
 html:root .settings-panel { min-height: 0; max-height: 100%; }
@@ -359,7 +405,7 @@ html:root .seg-track .seg-pill { visibility: visible; box-shadow: var(--og-elev-
    选中按钮本身透明，否则胶囊滑动时旧位置会被按钮底色钉住。 */
 html:root .segmented:has(.seg-pill.is-ready) button.is-active { background: transparent; color: var(--og-segment-active-ink); }
 html:root .segmented button.is-active :is(.og-btn-label, .og-text) { color: inherit; }
-html:root .seg-track .seg-pill { height: auto; top: var(--og-space-1); bottom: var(--og-space-1); background: var(--og-segment-active); border-radius: var(--og-radius-sm); border: 0; padding: 0; min-height: 0; }
+html:root .seg-track .seg-pill { height: auto; top: 0; bottom: auto; background: var(--og-segment-active); border-radius: calc(var(--og-radius-control) - var(--og-space-1)); border: 0; padding: 0; min-height: 0; }
 
 /* Note paper is opaque and keeps dark ink in either application scheme. */
 html:root .free-item.is-note { background: var(--og-note-paper); border-color: color-mix(in srgb, var(--og-note-ink) 18%, var(--og-note-paper)); }
@@ -521,6 +567,20 @@ html:root .oh-settings .workbench-settings-content .og-inline { flex-wrap: wrap;
 html:root[data-og-skin="glass"] :is(.ex-sheet, .og-modal-panel, .board-viewport-tools) { background: var(--og-fill-overlay); backdrop-filter: var(--og-overlay-blur); -webkit-backdrop-filter: var(--og-overlay-blur); }
 html:root[data-og-skin="glass"] :is(.free-item:not(.is-note), .card, .home-card) { background: var(--og-fill-surface); backdrop-filter: var(--og-surface-blur); -webkit-backdrop-filter: var(--og-surface-blur); }
 html:root[data-og-skin="glass"] .free-item :is(.card, .home-card, .wg-card) { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+/* 长列表卡片（课程文件/通知等）高度可达上万像素；对整块卡片做 backdrop-filter 会请求
+   一张超出 GPU 最大纹理尺寸的离屏层，滚动时出现整块黑区、文字消失和严重卡顿。
+   超过 40 行的卡片只保留半透明填充，不再做背景模糊（视觉仍是玻璃面，但没有超大纹理）。 */
+html:root[data-og-skin="glass"] :is(.card, .og-card):not(.learn-file-list):not(.learn-assignment-list):not(.list-window):has(> .row:nth-child(41)) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* 同一批超长卡片不再做整块圆角裁剪/大阴影：height 可到 2 万像素，border-radius +
+   overflow:hidden 会生成超过 GPU 最大纹理的遮罩层，滚动时下半块直接黑掉。 */
+html:root :is(.card, .og-card):not(.learn-file-list):not(.learn-assignment-list):not(.list-window):has(> .row:nth-child(41)) {
+  overflow: visible;
+  border-radius: 0;
+  box-shadow: none;
+}
 /* 便笺纸跟随玻璃材质：默认仍是实色纸（黄/粉/蓝/绿），玻璃皮肤下变成同档透光的有色玻璃。
    便笺文字/图标仍由 textContrast 引擎按实际合成底色取字色，浅色纸与深色纸都读得清。 */
 html:root[data-og-skin="glass"] .free-item.is-note {
@@ -534,7 +594,7 @@ html:root[data-og-skin="glass"] .free-item.is-note .free-note { background: tran
 
 html:root[data-og-skin="glass"] .has-shell-wallpaper :is(.explorer-panel, .explorer-content) { background: transparent; }
 @media (prefers-reduced-transparency: reduce) {
-  html:root[data-og-skin="glass"] { --og-fill-surface: var(--og-surface-1); --og-fill-overlay: var(--og-surface-overlay); --og-surface-blur: none; --og-overlay-blur: none; --og-note-opacity: 100%; --og-note-blur: none; }
+  html:root[data-og-skin="glass"] { --og-fill-surface: var(--og-surface-1); --og-fill-overlay: var(--og-surface-overlay); --og-fill-reading: var(--og-surface-2); --og-surface-blur: none; --og-overlay-blur: none; --og-reading-blur: none; --og-note-opacity: 100%; --og-note-blur: none; }
 }
 
 /* Home components use the same persisted geometry as every other board item. */
@@ -610,7 +670,7 @@ html:root.is-phone .board-viewport-tools .og-iconbtn { flex-shrink: 0; }
 html:root[data-og-skin="glass"] :is(.free-item:not(.is-note):not([data-widget="text"]), .og-surface:not(.og-surface--plain), .explorer-topbar, .ex-bbar, .ex-rail, .board-viewport-tools, .settings-panel, .dock-panel) { box-shadow: var(--og-material-shadow); }
 html:root[data-og-skin="glass"] .free-item .og-surface { box-shadow: none; }
 html:root[data-og-skin="glass"] .free-item[data-widget="text"] { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
-html:root.is-phone .board-viewport-tools { flex-wrap: wrap; justify-content: center; width: max-content; }
+html:root.is-phone .board-viewport-tools { flex-wrap: nowrap; justify-content: flex-start; width: max-content; }
 
 /* Capsule press feedback is shared by pointer and keyboard activation. */
 html:root .ex-bbar-center .ohx-capsule { transition: transform 140ms ease, background var(--og-dur-2), border-color var(--og-dur-2); }
@@ -875,6 +935,10 @@ html:root.is-phone .settings-seg .settings-seg-item { flex:1 1 0; min-width:0; j
 /* Content pages scroll clear of the fixed shortcut dock (desktop + phone). */
 html:root:not(.is-phone) .explorer-panel { padding-bottom:var(--og-shortcut-clearance); }
 html:root.is-phone .explorer-panel { padding-bottom:var(--og-mobile-content-clearance); }
+/* 页内有固定 ListWindow 时列表自身已让出底栏，面板不再叠一层底栏 padding，
+   否则页面尾部多出 ~20px 可滚动余量（Learn 二级页右侧滚动条）。 */
+html:root:not(.is-phone) .explorer-panel:has(.list-window-host),
+html:root.is-phone .explorer-panel:has(.list-window-host) { padding-bottom: 0; }
 
 /* Feedback 2026-10-18: keep navigation geometry stable in both rail widths. */
 html:root.tabs-vertical { --og-active-rail-width: var(--og-rail-full-width); }
@@ -1351,6 +1415,12 @@ html:root .free-item .hw-card-course { color: var(--og-content-2); font-size: va
 html:root .free-item .hw-card-title { color: var(--og-content-1); font-size: var(--og-text-body); line-height: var(--og-text-body-lh); font-weight: var(--og-weight-semibold); }
 html:root .free-item .hw-card-ddl-sub { opacity: 1; font-size: var(--og-text-micro); }
 html:root .free-item .wg-card-empty { color: var(--og-content-2); }
+
+/* 报错提示横幅操作组与强制刷新提示：重试与强制刷新并排，窄屏自动换行。 */
+.error-note-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--og-space-2); }
+.error-note-hint { display: block; font-size: var(--og-text-micro); line-height: var(--og-text-micro-lh); color: var(--og-content-2); }
+/* 实用 / 极简模式下强制刷新浮钮始终显示在底栏与快捷坞之上。 */
+html:root .explorer-shell.is-simple .hard-refresh-fab { display: inline-flex; opacity: 1; visibility: visible; pointer-events: auto; }
 
 /* 玻璃模式下 hover 只叠半透明状态层，不换整块不透明 surface（列表行/服务行/筛选选项）。 */
 html:root .svc-row:hover,

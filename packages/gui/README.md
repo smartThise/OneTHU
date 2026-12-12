@@ -36,12 +36,12 @@ import { OneGUIProvider, Btn, Card, Row, SettingsList } from "@onethu/gui";
 
 | 路径 | 内容 |
 |---|---|
-| `src/tokens/` | 参考层 + 语义层 + 结构层（间距/圆角/字阶/尺寸/阴影/动效/层级） |
-| `src/pipeline/` | `director.ts`（六轴解析与落盘）、`color.ts`（取色/混色/对比度）、`react.tsx`（Provider/Hooks/Scope） |
-| `src/skins/` | `neutral`（默认基准）、`glass`（玻璃皮肤，收编旧玻璃体系） |
-| `src/components/` | 原子与复合组件 |
-| `src/patterns/` | 页面模式 |
-| `gallery/` | 组件画廊（组件 × 皮肤 × 明暗 × 密度的验收矩阵） |
+| `src/tokens/` | 参考层 + 语义层 + 结构层（间距/圆角/字阶/尺寸/阴影/动效/层级，动效唯一真源 140/200/300/500ms） |
+| `src/pipeline/` | `director.ts`（六轴解析与落盘）、`color.ts`（取色/混色/对比度）、`refraction.ts`（可选光学折射透镜）、`react.tsx`（Provider/Hooks/Scope） |
+| `src/skins/` | `neutral`（实心默认基准）、`glass`（四档实心/磨砂/雾面/玻璃材质） |
+| `src/components/` | 原语（`kit`/`layout`/`text`/`surface`/`button`/`chip`/`list`/`shell`/`icons`）与模块化组件族：`form/`（field/text-input/select/choice/slider）、`display/`（media/tiles/data/progress/nav）、`patterns/`（tabs/page/settings/content）、`overlay/`（layer/floating/modal/menu/pop） |
+| `src/styles/` | 基座、各组件家族样式、超椭圆几何层（`geometry.css`）与手机策略（`phone.css`） |
+| `src/recipes/` | OneTHU 宿主配方（经 `@onethu/gui/onethu.css` 引入） |
 
 设计总纲见 `docs/onegui/00-plan.md`，组件目录见 `docs/onegui/03-catalog.md`。
 

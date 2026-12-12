@@ -129,6 +129,8 @@ export function XiaodaPage(): ReactNode {
       }
       tabs={
         <Tabs
+          variant="segmented"
+          block
           value={tab}
           onChange={(v) => setTab(v as Tab)}
           items={[
@@ -230,15 +232,27 @@ function ChatTab({
     if (!cid) {
       localConvRef.current = "";
       setMsgs([]);
+      setLoadingMsgs(false);
       return;
     }
     if (!active?.resumed && localConvRef.current === cid) return;
+    let stale = false;
+    setMsgs([]);
     setLoadingMsgs(true);
     xiaodaClient
       .conversationMessages(cid)
-      .then(setMsgs)
-      .catch((e: unknown) => setChatErr(errText(e)))
-      .finally(() => setLoadingMsgs(false));
+      .then((list) => {
+        if (!stale) setMsgs(list);
+      })
+      .catch((e: unknown) => {
+        if (!stale) setChatErr(errText(e));
+      })
+      .finally(() => {
+        if (!stale) setLoadingMsgs(false);
+      });
+    return () => {
+      stale = true;
+    };
   }, [active?.convId, active?.resumed]);
 
   /* 新消息/新内容 → 落到最新处 */
@@ -353,6 +367,9 @@ function ChatTab({
                   </Text>
                   <Surface level={isUser ? 3 : 2} pad="lg" radius="2xl">
                     <Stack gap={2}>
+                      {!isUser && m.thinkContent ? (
+                        <Text slot="label" tone="faint" as="p">{m.thinkContent}</Text>
+                      ) : null}
                       {m.content ? <Text as="p">{m.content}</Text> : null}
                       {waiting ? (
                         <Inline gap={2}>
@@ -482,8 +499,9 @@ function HistoryTab({
                   title={(c.query.split("\n")[0] ?? "").slice(0, 40) || i18n("pages.xiaoda.xiaodapage.1587a76a2d84")}
                   sub={[info.name, fmtTime(c.createTime)].filter(Boolean).join(" · ")}
                   meta={c.isDeepResearch ? i18n("pages.xiaoda.xiaodapage.34d33c5a7a08") : undefined}
+                  onClick={() => onOpen(c)}
                   trailing={
-                    <Btn size="sm" variant="outline" onClick={() => onOpen(c)}>{i18n("pages.xiaoda.xiaodapage.5e2031c13ffa")}</Btn>
+                    <Btn size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); onOpen(c); }}>{i18n("pages.xiaoda.xiaodapage.5e2031c13ffa")}</Btn>
                   }
                 />
               );

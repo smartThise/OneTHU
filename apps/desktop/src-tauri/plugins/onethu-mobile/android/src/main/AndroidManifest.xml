@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 16+ (API 36) 系统级实况通知 / 灵动胶囊（MagicOS 10 / ColorOS 16 / HyperOS 3 原生实况） -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <!-- 保存图片到相册：API 29+ 走 MediaStore 自建条目，无需任何权限；API 24–28 写公共
          Pictures 才需要它，故只在旧系统上声明（maxSdkVersion=28），新系统不申请多余权限。 -->
     <uses-permission
@@ -173,6 +175,11 @@
         <!-- 定时通知到点触发：AlarmManager 的 PendingIntent 指向这里，弹完即清。 -->
         <receiver
             android:name="app.onethu.mobile.OnethuNotifyReceiver"
+            android:exported="false" />
+
+        <!-- 系统灵动胶囊（Android 16 Live Updates / 常驻倒计时）：定时刷新与胶囊收起动作。 -->
+        <receiver
+            android:name="app.onethu.mobile.OnethuLiveCapsuleReceiver"
             android:exported="false" />
 
         <!-- 小组件重画 tick（R21 新鲜度）：到点全部重画（按当前时钟重算）+ 排下一次。

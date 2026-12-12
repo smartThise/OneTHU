@@ -46,7 +46,7 @@ import { useExpanded } from "../../state/usePlatformLayout.js";
 import { IconX } from "../Icons.js";
 import { confirmOk } from "../../lib/confirm.js";
 import { openWorkspaceEditor } from "./WorkspaceEditor.js";
-import { isPhoneNow, useIsPhone, useSheetSnap } from "../../state/phoneSheets.js";
+import { isPhoneNow, useIsPhone } from "../../state/phoneSheets.js";
 import { PhoneSheetGrip, useSheetDrag } from "./PhoneSheet.js";
 import { openContextMenu, type MenuItem } from "./ContextMenu.js";
 import { WorkspaceCreateDialog } from "./TabStrip.js";
@@ -617,9 +617,13 @@ function relTime(ts: number): string {
 
 /* ══════════ ⑥ 桌面顶置定位：量底栏触发柱，小窗从其下方 6px 弹下（手机保持底部抽屉） ══════════ */
 
-/** 触发钮锚定：open 且桌面态时返回 {top,left}（右缘翻转防越屏），否则 null */
-export function useAnchorPos(anchorId: string, open: boolean, expanded: boolean): { top: number; left: number } | null {
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+/** 触发钮锚定：open 且桌面态时返回 {top,left,maxHeight,placement}（macOS 侧栏向右弹、顶栏胶囊右对齐向下弹，全程夹紧不截断），否则 null */
+export function useAnchorPos(
+  anchorId: string,
+  open: boolean,
+  expanded: boolean,
+): { top: number; left: number; maxHeight?: number; placement?: "sidebar" | "toolbar-right" } | null {
+  const [pos, setPos] = useState<{ top: number; left: number; maxHeight?: number; placement?: "sidebar" | "toolbar-right" } | null>(null);
   useLayoutEffect(() => {
     if (!open || !expanded) {
       setPos(null);
@@ -629,6 +633,36 @@ export function useAnchorPos(anchorId: string, open: boolean, expanded: boolean)
       const el = document.getElementById(anchorId);
       if (!el) return;
       const r = el.getBoundingClientRect();
+      const isMacTahoe =
+        (document.documentElement.dataset.macShell === "tahoe" ||
+          document.documentElement.dataset.winShell === "liquid") &&
+        !document.documentElement.classList.contains("is-phone");
+      if (isMacTahoe) {
+        const width = Math.min(392, window.innerWidth - 32);
+        const margin = 16;
+        const toolbar = document.querySelector<HTMLElement>(".mac-toolbar")?.getBoundingClientRect();
+        const topFloor = Math.max(margin, Math.round((toolbar?.bottom ?? 52) + 8));
+        const sidebar = el.closest<HTMLElement>(".mac-sidebar");
+        if (sidebar) {
+          const sr = sidebar.getBoundingClientRect();
+          const left = Math.min(Math.max(Math.round(sr.right + 10), margin), Math.max(margin, window.innerWidth - width - margin));
+          const maxHeight = Math.max(260, Math.min(580, window.innerHeight - topFloor - margin));
+          const idealTop = Math.round(r.top - 14);
+          const top = Math.max(topFloor, Math.min(idealTop, window.innerHeight - maxHeight - margin));
+          setPos({ top, left, maxHeight, placement: "sidebar" });
+          return;
+        }
+        const pillGroup = el.closest<HTMLElement>(".mac-pill-group");
+        const pr = pillGroup?.getBoundingClientRect() ?? r;
+        const top = Math.round(pr.bottom + 8);
+        const maxHeight = Math.max(260, Math.min(600, window.innerHeight - top - margin));
+        const left = Math.min(
+          Math.max(Math.round(pr.right - width), margin),
+          Math.max(margin, window.innerWidth - width - margin),
+        );
+        setPos({ top, left, maxHeight, placement: "toolbar-right" });
+        return;
+      }
       const width = Math.min(470, window.innerWidth * 0.46); // 与 .ex-sheet 宽度口径一致
       let left = r.left;
       if (left + width > window.innerWidth - 8) left = window.innerWidth - 8 - width;
@@ -861,11 +895,10 @@ function TabDrawerInner(): ReactNode {
 
   const open = useDrawerOpen();
   const layout = useTabLayoutMode();
-  /* 手机端归宿 seeking 抽屉（A4）：GestureRecognizer = PhoneSheet 的把手 + 两档惯吸 */
+  /* 手机端全屏抽屉（两态：占满全屏 ⟷ 把手自然下拉关闭） */
   const phoneUi = useIsPhone();
-  const snapState = useSheetSnap("tabdrawer");
   const sheetRef = useRef<HTMLElement | null>(null);
-  const sheet = useSheetDrag(sheetRef, { id: "tabdrawer" });
+  const sheet = useSheetDrag(sheetRef, { id: "tabdrawer", onDismiss: closeTabDrawer });
   const [closing, requestClose] = useExitPhase(closeTabDrawer, open);
   useOverlayBack("explorer-tabs", open, requestClose);
   const expanded = useExpanded();
@@ -943,30 +976,29 @@ function TabDrawerInner(): ReactNode {
     .filter((g) => g.members.length > 0);
 
   const sheetMobClass = phoneUi
-    ? sheet.dragging
-      ? " is-mob-drag"
-      : snapState === "full"
-        ? " is-mob-full"
-        : " is-mob-half"
+    ? " is-mob-full" +
+      (sheet.dragging ? " is-mob-drag" : "") +
+      (sheet.dismissing ? " is-mob-dismissing" : "")
     : "";
 
   return createPortal(
     <>
-      <div className={"ex-sheet-mask" + (closing ? " is-closing" : "")} onClick={requestClose} />
+      <div className={"ex-sheet-mask" + (closing || sheet.dismissing ? " is-closing" : "")} onClick={requestClose} />
       <aside
         ref={phoneUi ? sheetRef : undefined}
         className={"ex-sheet ex-tabdrawer" + (expanded ? " ex-pop" : "") + (closing ? " is-closing" : "") + sheetMobClass}
+        data-mac-pop={anchor?.placement}
         role="dialog"
         aria-label={i18n("components.explorer.tabdrawer.a626aad412b7")}
         style={phoneUi
-          ? { height: sheet.dragH != null ? `${sheet.dragH}px` : undefined }
-          : expanded ? { top: anchor?.top, left: anchor?.left, bottom: "auto", right: "auto", visibility: anchor ? undefined : "hidden" } : undefined}
+          ? sheet.style
+          : expanded ? { top: anchor?.top, left: anchor?.left, maxHeight: anchor?.maxHeight, bottom: "auto", right: "auto", visibility: anchor ? undefined : "hidden" } : undefined}
         onPointerDown={rowsCtl.onPointerDown}
         onContextMenu={rowsCtl.onContextMenu}
         onClickCapture={rowsCtl.onClickCapture}
       >
-        {/* 手机端（A4）：seeking 抽屉的拖把手（44px 触目标，惯性吸附 0.6vh ⟷ 0.94vh） */}
-        {phoneUi ? <PhoneSheetGrip label={i18n("components.explorer.tabdrawer.1f5c44171ba4")} gripProps={sheet.gripProps} /> : null}
+        {/* 手机端：全屏抽屉把手（向下自然拖动即可拉下去关闭） */}
+        {phoneUi ? <PhoneSheetGrip label={i18n("components.explorer.tabdrawer.1f5c44171ba4")} gripProps={sheet.gripProps} dragging={sheet.dragging} /> : null}
         <header className="ex-sheet-head">
           <b>{i18n("components.explorer.tabdrawer.a626aad412b7")}</b>
           <span className="ex-sec-head-note">{i18nRich("components.explorer.tabdrawer.961f0edb859e", { length: pageTabs.length })}</span>

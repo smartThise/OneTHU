@@ -49,6 +49,7 @@ const SETTINGS_LABEL_KEYS: Readonly<Record<string, string>> = {
   "外观": "settings.label.visual",
   "工作空间": "settings.label.workspace",
   "极客模式": "settings.label.geek",
+  "校园网关": "gateway.navLabel",
   "首页布局": "settings.label.home",
   "收藏夹": "settings.label.favorites",
   "云同步": "settings.label.cloud",

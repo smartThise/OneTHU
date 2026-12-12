@@ -17,7 +17,7 @@ import { t as i18n, msg as i18nMsg } from "../i18n/index.js";
  */
 import type { ReactNode } from "react";
 import { openThosInApp } from "../lib/thosOpen.js";
-import { IconBell, IconBook, IconCalendar, IconCard, IconCheck, IconCloud, IconExternal, IconFile, IconFlag, IconFolder, IconGitLab, IconIn, IconInfo, IconLearn, IconMail, IconPen, IconPin, IconRefresh, IconSchedule, IconSearch, IconSpark, IconTabsCards, IconThos, IconToday, IconTrace, IconXiaoda, IconXk } from "../components/Icons.js";
+import { IconBell, IconBook, IconCalendar, IconCard, IconCheck, IconCloud, IconExternal, IconFile, IconFlag, IconFolder, IconGateway, IconGitLab, IconIn, IconInfo, IconLearn, IconMail, IconPen, IconPin, IconRefresh, IconSchedule, IconSearch, IconSpark, IconTabsCards, IconThos, IconToday, IconTrace, IconXiaoda, IconXk } from "../components/Icons.js";
 import {
   AgendaWidget, CardBalanceWidget, HomeworkWidget, RecentNoticesWidget, SubsNewsWidget,
   TodayClassesWidget, TodayOverviewWidget, TodayResvWidget,
@@ -222,6 +222,7 @@ export const PAGE_ATOMS: StaticAtom[] = [
      搜索栏/命令面板/底栏检索条与 OH 的 open_page 才认得出它（否则只能靠注册表名字命中，
      且 OH 按名打开会找不到）；顺带解锁页头星标收藏与「最近使用」回跳。 */
   { kind: "page", key: "xiaoda", get title() { return i18n("state.atoms.b1abb3dc2271"); }, get sub() { return i18n("state.atoms.13d31ddcce2b"); }, icon: IconXiaoda, group: "页面", page: "xiaoda" },
+  { kind: "page", key: "gateway", get title() { return i18n("gateway.navLabel"); }, get sub() { return i18n("gateway.navNote"); }, icon: IconGateway, group: "页面", page: "gateway" },
   { kind: "page", key: "learn", get title() { return i18n("state.atoms.aa39cac2b409"); }, get sub() { return i18n("state.atoms.bb7b63b39fd4"); }, icon: IconLearn, group: "页面", page: "learn" },
   { kind: "page", key: "learn-assignments", get title() { return i18n("state.atoms.a1cabc0664cf"); }, get sub() { return i18n("state.atoms.b3ed0c353c77"); }, icon: IconPen, group: "页面", page: "learn-assignments" },
   { kind: "page", key: "learn-notices", get title() { return i18n("state.atoms.bdac834d0ba2"); }, get sub() { return i18n("state.atoms.14e681cbe318"); }, icon: IconBell, group: "页面", page: "learn-notices" },

@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { createPortal } from "react-dom";
 import { closeLiveWorkspace, dissolveWorkspace, explorerSnapshot, focusTab, HOME_TAB_ID, openTab, openWorkspace, subscribeExplorer } from "../../state/explorer.js";
 import { useExitPhase } from "../../lib/useExitPhase.js";
-import { useIsPhone, useSheetSnap } from "../../state/phoneSheets.js";
+import { useIsPhone } from "../../state/phoneSheets.js";
 import { PhoneSheetGrip, useSheetDrag } from "./PhoneSheet.js";
 import { openContextMenu, type MenuItem } from "./ContextMenu.js";
 import { useDrawerRowsReorder } from "./TabDrawer.js";
@@ -372,11 +372,10 @@ function OneGoSheetInner(): ReactNode {
   const uiLocale = useUiLocale();
 
   const open = useOneGoSheetOpen();
-  /* 手机端（A4 同手柄）：seeking 抽屉（0.6vh ⟷ 0.94vh 两档） */
+  /* 手机端全屏抽屉（两态：占满全屏 ⟷ 把手自然下拉关闭） */
   const phoneUi = useIsPhone();
-  const snapState = useSheetSnap("onego");
   const sheetRef = useRef<HTMLElement | null>(null);
-  const sheet = useSheetDrag(sheetRef, { id: "onego" });
+  const sheet = useSheetDrag(sheetRef, { id: "onego", onDismiss: closeOneGoSheet });
   const [closing, requestClose] = useExitPhase(closeOneGoSheet, open);
   useOverlayBack("explorer-onego", open, requestClose);
   const expanded = useExpanded();
@@ -429,20 +428,28 @@ function OneGoSheetInner(): ReactNode {
   if (!open) return null;
   return createPortal(
     <>
-      <div className={"ex-sheet-mask" + (closing ? " is-closing" : "")} onClick={requestClose} />
+      <div className={"ex-sheet-mask" + (closing || sheet.dismissing ? " is-closing" : "")} onClick={requestClose} />
       <aside
         ref={phoneUi ? sheetRef : undefined}
-        className={"ex-sheet ex-onego" + (expanded ? " ex-pop" : "") + (closing ? " is-closing" : "") + (phoneUi ? (sheet.dragging ? " is-mob-drag" : snapState === "full" ? " is-mob-full" : " is-mob-half") : "")}
+        className={
+          "ex-sheet ex-onego" +
+          (expanded ? " ex-pop" : "") +
+          (closing ? " is-closing" : "") +
+          (phoneUi
+            ? " is-mob-full" + (sheet.dragging ? " is-mob-drag" : "") + (sheet.dismissing ? " is-mob-dismissing" : "")
+            : "")
+        }
+        data-mac-pop={anchor?.placement}
         role="dialog"
         aria-label="OneGO!"
         style={phoneUi
-          ? { height: sheet.dragH != null ? `${sheet.dragH}px` : undefined }
-          : expanded ? { top: anchor?.top, left: anchor?.left, bottom: "auto", right: "auto", visibility: anchor ? undefined : "hidden" } : undefined}
+          ? sheet.style
+          : expanded ? { top: anchor?.top, left: anchor?.left, maxHeight: anchor?.maxHeight, bottom: "auto", right: "auto", visibility: anchor ? undefined : "hidden" } : undefined}
         onPointerDown={sheetCtl.onPointerDown}
         onContextMenu={sheetCtl.onContextMenu}
         onClickCapture={sheetCtl.onClickCapture}
       >
-        {phoneUi ? <PhoneSheetGrip label={i18n("components.explorer.onegosheet.1f5c44171ba4")} gripProps={sheet.gripProps} /> : null}
+        {phoneUi ? <PhoneSheetGrip label={i18n("components.explorer.onegosheet.1f5c44171ba4")} gripProps={sheet.gripProps} dragging={sheet.dragging} /> : null}
         <header className="ex-sheet-head">
           <b>OneGO!</b>
           <span className="ex-sec-head-note">{i18n("components.explorer.onegosheet.0a02de34e600")}</span>

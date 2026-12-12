@@ -3,6 +3,7 @@ import tls from 'node:tls';
 import { timingSafeEqual, randomBytes } from 'node:crypto';
 import { Transform } from 'node:stream';
 import { forwardOriginalHttp } from './originalHttp.mjs';
+import { shouldInjectBanner, injectTakeoverBanner, MAX_BANNER_HTML_BYTES } from './banner.mjs';
 import { CLIENT_IDENTITY_HOST, CLIENT_BUSINESS_HOSTS, createMiniNavigationGrants, parseClientTarget, describeMiniRequest } from './clientIdentity.mjs';
 import {
   GatewayError, normalizeAllowedOrigins, parseProxyTarget, parseConnectAuthority, parseCampusConnectAuthority,
@@ -94,7 +95,7 @@ export function createCampusGateway(options = {}) {
   if (!session || !['epoch', 'assertCurrent', 'request'].every(name => typeof session[name] === 'function')) fail('GATEWAY_CONFIG_INVALID');
   if (session.authorizeTarget !== undefined && typeof session.authorizeTarget !== 'function') fail('GATEWAY_CONFIG_INVALID');
   if (session.authorizeBrowserCredential !== undefined && typeof session.authorizeBrowserCredential !== 'function') fail('GATEWAY_CONFIG_INVALID');
-  const origins = originMembership(staticOrigins, session.authorizeTarget && (target => session.authorizeTarget(target)));
+  const origins = originMembership(staticOrigins, session.authorizeTarget && (target => session.authorizeTarget(target)), options.extraOrigins);
   const peerAuthorization = options.authorizeSocket !== undefined;
   if (peerAuthorization ? typeof options.authorizeSocket !== 'function' || options.token !== undefined
     : typeof options.token !== 'string' || options.token.length < 32 || options.token.length > 1024 || /[^\x21-\x7e]/.test(options.token)) fail('GATEWAY_CONFIG_INVALID');
@@ -369,21 +370,73 @@ export function createCampusGateway(options = {}) {
           ? `XSRF-TOKEN=${cookies[0].value}; Path=/; Secure; SameSite=Strict`
           : 'XSRF-TOKEN=; Path=/; Secure; SameSite=Strict; Max-Age=0';
       }
+      const currentBannerMode = typeof options.bannerMode === 'function' ? options.bannerMode() : 'off';
+      const tryInjectBanner = shouldInjectBanner({
+        req,
+        status: response.status,
+        headers: outputHeaders,
+        mode: currentBannerMode,
+        isClientRequest: Boolean(clientRequest),
+      });
       reader = response.body?.getReader();
       if (reader) controller.signal.addEventListener('abort', () => { void reader.cancel().catch(() => {}); }, { once: true });
-      const startResponse = () => { check(); if (!res.headersSent) res.writeHead(response.status, outputHeaders); };
+      const startResponse = (hdrs = outputHeaders) => { check(); if (!res.headersSent) res.writeHead(response.status, hdrs); };
       if (req.method !== 'HEAD' && ![204, 205, 304].includes(response.status) && reader) {
-        let received = 0;
-        while (true) {
-          check();
-          const part = await withSignal(reader.read(), controller.signal);
-          check();
-          if (part.done) { completed = true; break; }
-          if (!(part.value instanceof Uint8Array)) fail('GATEWAY_UPSTREAM_INVALID', 502);
-          received += part.value.byteLength;
-          if (received > maxDownloadBytes) fail('GATEWAY_DOWNLOAD_TOO_LARGE', 502);
-          startResponse();
-          if (!res.write(part.value)) { await waitDrain(res, controller.signal); check(); }
+        if (tryInjectBanner) {
+          const chunks = [];
+          let received = 0;
+          let streamed = false;
+          while (true) {
+            check();
+            const part = await withSignal(reader.read(), controller.signal);
+            check();
+            if (part.done) { completed = true; break; }
+            if (!(part.value instanceof Uint8Array)) fail('GATEWAY_UPSTREAM_INVALID', 502);
+            received += part.value.byteLength;
+            if (received > maxDownloadBytes) fail('GATEWAY_DOWNLOAD_TOO_LARGE', 502);
+            if (!streamed && received <= MAX_BANNER_HTML_BYTES) {
+              chunks.push(part.value);
+            } else {
+              if (!streamed) {
+                streamed = true;
+                startResponse();
+                for (const buffered of chunks) {
+                  if (!res.write(buffered)) { await waitDrain(res, controller.signal); check(); }
+                }
+                chunks.length = 0;
+              }
+              if (!res.write(part.value)) { await waitDrain(res, controller.signal); check(); }
+            }
+          }
+          if (!streamed) {
+            const raw = Buffer.concat(chunks);
+            const patched = injectTakeoverBanner(raw, {
+              host: target.hostname,
+              mode: currentBannerMode,
+              headers: outputHeaders,
+            });
+            if (patched) {
+              startResponse(patched.headers);
+              res.end(patched.body);
+              return;
+            }
+            startResponse();
+            res.end(raw);
+            return;
+          }
+        } else {
+          let received = 0;
+          while (true) {
+            check();
+            const part = await withSignal(reader.read(), controller.signal);
+            check();
+            if (part.done) { completed = true; break; }
+            if (!(part.value instanceof Uint8Array)) fail('GATEWAY_UPSTREAM_INVALID', 502);
+            received += part.value.byteLength;
+            if (received > maxDownloadBytes) fail('GATEWAY_DOWNLOAD_TOO_LARGE', 502);
+            startResponse();
+            if (!res.write(part.value)) { await waitDrain(res, controller.signal); check(); }
+          }
         }
       }
       startResponse(); res.end();

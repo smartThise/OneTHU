@@ -62,6 +62,12 @@ export interface NotifySettings {
   horizonDays: number;
   /** 计划条数上限：macOS 待投递通知上限 64，默认留余量给滚动补充 */
   maxItems: number;
+  /** Android 原生灵动胶囊常驻开关（上课进度 / 课前倒计时 / 作业 DDL 实时显示，到点自动弹出） */
+  liveCapsule?: boolean;
+  /** 灵动胶囊显示课程、考试与自定义日程 */
+  liveCapsuleClasses?: boolean;
+  /** 灵动胶囊显示 24 小时内紧急作业 DDL */
+  liveCapsuleDdl?: boolean;
 }
 
 export const NOTIFY_DEFAULTS: NotifySettings = {
@@ -73,6 +79,9 @@ export const NOTIFY_DEFAULTS: NotifySettings = {
   quietTo: "07:00",
   horizonDays: 7,
   maxItems: 56,
+  liveCapsule: true,
+  liveCapsuleClasses: true,
+  liveCapsuleDdl: true,
 };
 
 /* ── 日程 / 作业的最小输入形状（鸭子类型：调用方传快照即可，测试无需构造完整领域对象） ── */

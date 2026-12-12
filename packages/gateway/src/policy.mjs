@@ -1,5 +1,5 @@
 import { isIP } from 'node:net';
-import { GITLAB_ORIGIN } from './routes.mjs';
+import { ASSESSMENT_HOME, ASSESSMENT_LIST, GITLAB_ORIGIN } from './routes.mjs';
 import { parseStuAuthEntry } from './stuAuth.mjs';
 import { parseCabAuthEntry } from './cabAuth.mjs';
 import { parseDiscoverLogin } from './discoverAuth.mjs';
@@ -28,11 +28,39 @@ export function isDynamicCampusOrigin(origin) {
   } catch { return false; }
 }
 
+/** Normalize a user-supplied custom site URL or hostname for in-app gateway routing.
+ * Rejects IPs, localhost, malformed hosts, and campus identity hosts (SSO login stays isolated). */
+export function normalizeCustomSiteHost(input) {
+  if (typeof input !== 'string') reject('GATEWAY_SITE_INVALID', 400);
+  const raw = input.trim();
+  if (!raw || raw.length > 2048 || /[\x00-\x20\x7f\\]/.test(raw)) reject('GATEWAY_SITE_INVALID', 400);
+  let url;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+  } catch {
+    reject('GATEWAY_SITE_INVALID', 400);
+  }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.port) {
+    reject('GATEWAY_SITE_INVALID', 400);
+  }
+  const hostname = url.hostname.toLowerCase();
+  if (isCampusIdentityHost(hostname)) reject('GATEWAY_IDENTITY_HOST_FORBIDDEN', 400);
+  try { safeHostname(hostname); } catch { reject('GATEWAY_SITE_INVALID', 400); }
+  return hostname;
+}
+
 /** Membership queries never enroll a host. Only the account adapter can grant
- * a service, after validating its authenticated official portal response. */
-export function originMembership(staticOrigins, authorizeTarget) {
+ * a service, after validating its authenticated official portal response;
+ * explicit user-added custom sites are checked via extraOrigins. */
+export function originMembership(staticOrigins, authorizeTarget, extraOrigins) {
   return Object.freeze({ has(origin) {
     if (staticOrigins.has(origin)) return !isCampusIdentityHost(new URL(origin).hostname);
+    if (typeof extraOrigins === 'function') {
+      try {
+        const extra = extraOrigins();
+        if (extra?.has?.(origin)) return !isCampusIdentityHost(new URL(origin).hostname);
+      } catch { /* ignore */ }
+    }
     if (typeof authorizeTarget !== 'function' || !isDynamicCampusOrigin(origin)) return false;
     try {
       const result = authorizeTarget(`${origin}/`);
@@ -59,6 +87,8 @@ const CAMPUS_LANDINGS = new Map([
   [GITLAB_ORIGIN + '/', 'gitlab-home'],
   ['https://madmodel.cs.tsinghua.edu.cn/authLogin', 'madmodel-login'],
   ['https://stu.cs.tsinghua.edu.cn/info/', 'stu-info-home'],
+  [ASSESSMENT_HOME, 'assessment-home'],
+  [ASSESSMENT_LIST, 'assessment-list'],
 ]);
 const cloudFolderShare = target => target?.origin === 'https://cloud.tsinghua.edu.cn' && /^\/d\/[a-f0-9]{20}\/$/.test(target.pathname);
 
@@ -86,6 +116,67 @@ function isInfoApplicationLanding(target) {
   return params.getAll('yyfwid').length === 1 && /^[a-f0-9]{32}$/i.test(params.get('yyfwid') ?? '')
     && params.getAll('bz').length <= 1 && (!params.has('bz') || params.get('bz') === 'app')
     && [...params.keys()].every(key => key === 'yyfwid' || key === 'bz');
+}
+
+const GITLAB_OAUTH_KEYS = new Set([
+  'response_type', 'client_id', 'redirect_uri', 'scope', 'state', 'nonce',
+  'code_challenge', 'code_challenge_method', 'prompt',
+]);
+const THUTIME_ORIGIN = 'https://lab.cs.tsinghua.edu.cn';
+const THUTIME_GITLAB_CALLBACK = THUTIME_ORIGIN + '/se-projects/thutime/api/user/auth/callback/';
+const THUTIME_GITLAB_CLIENT = 'e63571becda45ef3e9c308d1e8a7e326c56c2cf50e6ce3a462d177454f805bfc';
+const THUTIME_GITLAB_SCOPES = new Set(['read_user', 'openid', 'profile', 'email']);
+
+function safeOAuthValue(value) {
+  if (typeof value !== 'string' || value.length > 1024) return false;
+  let text = value;
+  for (let depth = 0; depth < 8; depth++) {
+    if (/[\x00-\x1f\x7f\\]/.test(text)) return false;
+    const decoded = text.replace(/%([0-9a-f]{2})/gi, (_match, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+    if (decoded === text) return true;
+    text = decoded;
+  }
+  return false;
+}
+/** Official GitLab authorization entry for a managed campus callback or the
+ * registered THUTime callback, which the browser handles directly. */
+export function isGitlabOAuthAuthorize(target, origins) {
+  if (!(target instanceof URL) || target.origin !== GITLAB_ORIGIN || target.pathname !== '/oauth/authorize'
+    || target.href.length > 8192 || target.hash || /%(?![a-f0-9]{2})/i.test(target.search)) return false;
+  const seen = new Set();
+  for (const [key, value] of target.searchParams) {
+    if (!GITLAB_OAUTH_KEYS.has(key) || seen.has(key) || !safeOAuthValue(value)) return false;
+    seen.add(key);
+  }
+  if (target.searchParams.get('response_type') !== 'code') return false;
+  const clientId = target.searchParams.get('client_id') ?? '';
+  if (!/^[A-Za-z0-9._-]{16,128}$/.test(clientId)) return false;
+  const redirectRaw = target.searchParams.get('redirect_uri');
+  if (!redirectRaw) return false;
+  const thuTime = redirectRaw === THUTIME_GITLAB_CALLBACK;
+  if (thuTime && clientId !== THUTIME_GITLAB_CLIENT) return false;
+  let redirect;
+  try { redirect = cleanUrl(redirectRaw); } catch { return false; }
+  if (redirect.protocol !== 'https:' || redirect.search || redirect.hash || redirect.href !== redirectRaw
+    || redirect.pathname.split('/').some(part => part === '.' || part === '..')
+    || isCampusIdentityHost(redirect.hostname) || (!thuTime && !origins?.has?.(redirect.origin))) return false;
+  const scope = target.searchParams.get('scope');
+  if (scope !== null && (scope.length > 256 || !/^[A-Za-z0-9_.:-]+(?: [A-Za-z0-9_.:-]+)*$/.test(scope))) return false;
+  if (thuTime && (!scope || !scope.split(' ').every(value => THUTIME_GITLAB_SCOPES.has(value)))) return false;
+  const prompt = target.searchParams.get('prompt');
+  if (prompt !== null && (!thuTime || prompt !== 'consent')) return false;
+  const challenge = target.searchParams.get('code_challenge');
+  const challengeMethod = target.searchParams.get('code_challenge_method');
+  if (challenge !== null && !/^[A-Za-z0-9._~-]{43,128}$/.test(challenge)
+    || challengeMethod !== null && !['plain', 'S256'].includes(challengeMethod)
+    || challengeMethod !== null && challenge === null) return false;
+  return true;
+}
+
+function isGitlabOAuthNavigation(headers, target, origins) {
+  if (!isGitlabOAuthAuthorize(target, origins)) return false;
+  if (target.searchParams.get('redirect_uri') !== THUTIME_GITLAB_CALLBACK) return true;
+  try { return cleanUrl(headers.referer).origin === THUTIME_ORIGIN; } catch { return false; }
 }
 
 const myhomeNotice = target => target?.origin==='https://myhome.tsinghua.edu.cn'
@@ -149,7 +240,7 @@ function isCampusNavigationLanding(target) {
 
 export function campusLandingCategory(target) {
   return target ? CAMPUS_LANDINGS.get(`${target.origin}${target.pathname}`)
-    ?? (cloudFolderShare(target) ? 'cloud-folder-share' : isInfoRouteLanding(target) ? 'info-route' : isInfoNewsLanding(target) ? 'info-news-detail' : myhomeNotice(target) ? 'myhome-notice' : librarySearch(target) ? 'library-search' : 'other') : 'other';
+    ?? (cloudFolderShare(target) ? 'cloud-folder-share' : isInfoRouteLanding(target) ? 'info-route' : isInfoNewsLanding(target) ? 'info-news-detail' : myhomeNotice(target) ? 'myhome-notice' : librarySearch(target) ? 'library-search' : target.origin === GITLAB_ORIGIN && target.pathname === '/oauth/authorize' ? 'gitlab-oauth-authorize' : 'other') : 'other';
 }
 
 function safeHostname(hostname) {
@@ -253,9 +344,10 @@ export function validateFetchMetadata(headers, target, origins = new Set([target
   // A user gesture may arrive from another campus subdomain or another site.
   // Only these verified read-only landing URLs may borrow the session in that
   // case. Exact href matching excludes even an empty query or fragment marker.
-  if (['same-site', 'cross-site'].includes(site) && origins.has(target.origin) && isCampusNavigationLanding(target) &&
+  if (['same-site', 'cross-site'].includes(site) && origins.has(target.origin) &&
       ['GET', 'HEAD'].includes(navigation?.method) && navigation?.hasBody === false && headers.origin === undefined &&
-      headers['sec-fetch-mode'] === 'navigate' && headers['sec-fetch-dest'] === 'document' && headers['sec-fetch-user'] === '?1') return;
+      headers['sec-fetch-mode'] === 'navigate' && headers['sec-fetch-dest'] === 'document' && headers['sec-fetch-user'] === '?1' &&
+      (isCampusNavigationLanding(target) || isGitlabOAuthNavigation(headers, target, origins))) return;
   // Cached browser proxy credentials are sent even for attacker-triggered
   // requests. Missing provenance must not authorize a borrowed school session.
   if (site === undefined && headers.origin === undefined) reject('GATEWAY_PROVENANCE_REQUIRED');

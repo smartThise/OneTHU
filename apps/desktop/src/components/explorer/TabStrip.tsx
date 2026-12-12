@@ -15,6 +15,7 @@ import { createPortal, flushSync } from "react-dom";
 import {
   activeTab,
   allTabs,
+  closeOtherTabs,
   closeTab,
   duplicateTab,
   explorerSnapshot,
@@ -47,7 +48,7 @@ import { activeBoard, loadBoard } from "../../state/board.js";
 import { pluginTabsSnapshot, subscribePluginTabs } from "../../plugins/tabs.js";
 import {
   FOLDER_ICONS, IconBook, IconCalendar, IconCard, IconCloud, IconExternal, IconFlag, IconFolder,
-  IconGitLab, IconHome, IconIn, IconInfo, IconLearn, IconMail, IconOrb, IconPen, IconPin, IconPlus,
+  IconGateway, IconGitLab, IconHome, IconIn, IconInfo, IconLearn, IconMail, IconOrb, IconPen, IconPin, IconPlus,
   IconSchedule, IconSettings, IconSpark, IconStar, IconTabsCards, IconThos, IconTrace, IconX,
   IconXiaoda, IconXk,
 } from "../Icons.js";
@@ -257,12 +258,14 @@ export const WS_ICON_GLYPH: Record<string, (p: { width?: number; height?: number
 const DRAG_THRESHOLD = 6;
 const SHIFT_MS = 160;
 const EASE = "cubic-bezier(.2,.7,.3,1)";
-/** 停留多久出现灰框（组合意图） */
-const DWELL_MS = 600;
-/** 目标标签两端各 25% 为让位区，中间 50% 为停留区 */
-const EDGE = 0.25;
-/** 工作区内标签垂直（竖版为水平）拖出超过该距离 = 脱离工作区 */
-const OUT_PX = 40;
+/** 停留多久出现灰框（两个独立标签新建工作区的组合意图；已有工作区拖入零等待） */
+const DWELL_MS = 380;
+/** 目标独立标签两端各 22% 为让位区，中间 56% 为新建工作区停留区 */
+const EDGE = 0.22;
+/** 工作区内标签横向（水平版为纵向）拖出超过该距离 = 脱离工作区 */
+const OUT_PX = 36;
+/** 竖向侧栏工作区内标签纵向拖出底板上下边界超过该距离 = 脱离工作区 */
+const OUT_ALONG_PX = 16;
 
 /** 停留框内松手的组合意图 */
 export interface GroupDrop {
@@ -340,17 +343,24 @@ function useTabReorder(stripRef: { current: HTMLDivElement | null }, vertical: b
     const dragSet = new Set(dragIds);
     const order = allTabs().filter((t) => t.kind !== "home").map((t) => t.id);
     const restIds = order.filter((x) => !dragSet.has(x));
-    const dragWsId = mode === "tab" ? allTabs().find((t) => t.id === dragIds[0])?.workspaceId ?? null : null;
+    const dragWsId = allTabs().find((t) => t.id === dragIds[0])?.workspaceId ?? null;
+    const sourceBand = mode === "member" ? (dragEl.closest(".ex-ws-band") as HTMLElement | null) : null;
     const a0 = along(ev0);
     const c0 = cross(ev0);
     let active = false;
     let rects: DOMRect[] = [];
+    let allBandTargets: Array<{ el: HTMLElement; wsId: string; rect: DOMRect }> = [];
+    let bandRect: DOMRect | null = null;
+    let allTopLanes: Array<{ lane: Lane; rect: DOMRect }> = [];
     let dest = from;
     let lastDA = 0;
     let lastOut = false;
+    let lastPointerAlong = a0;
     let dragSize = 0;
+    let dragStride = 0;
     let dwellEl: HTMLElement | null = null;
     let frameEl: HTMLElement | null = null;
+    let dropBandEl: HTMLElement | null = null;
     let dwellTimer: number | null = null;
 
     const clearDwell = (): void => {
@@ -361,10 +371,36 @@ function useTabReorder(stripRef: { current: HTMLDivElement | null }, vertical: b
       dwellEl = null;
     };
 
+    const setDropBand = (nextBand: HTMLElement | null): void => {
+      if (dropBandEl === nextBand) return;
+      dropBandEl?.removeAttribute("data-ws-drop");
+      dropBandEl = nextBand;
+      dropBandEl?.setAttribute("data-ws-drop", "1");
+    };
+
     const begin = (): void => {
       rects = els.map((x) => x.getBoundingClientRect());
       dragSize = aSize(rects[from]!);
+      const gap = els.length > 1
+        ? Math.max(0, Math.min(12, Math.round(
+            from + 1 < els.length
+              ? aStart(rects[from + 1]!) - aEnd(rects[from]!)
+              : aStart(rects[from]!) - aEnd(rects[from - 1]!),
+          )))
+        : 0;
+      dragStride = dragSize + gap;
       dest = from;
+      bandRect = sourceBand ? sourceBand.getBoundingClientRect() : null;
+      const topLanes = stripLanes(strip);
+      allTopLanes = topLanes.map((l) => ({ lane: l, rect: l.el.getBoundingClientRect() }));
+      allBandTargets = allTopLanes
+        .filter((entry) => entry.lane.el.classList.contains("ex-ws-band"))
+        .map((entry) => ({
+          el: entry.lane.el,
+          wsId: entry.lane.el.getAttribute("data-ws-id") ?? "",
+          rect: entry.rect,
+        }))
+        .filter((entry) => entry.wsId.length > 0 && entry.wsId !== dragWsId);
       els.forEach((x, i) => {
         if (i !== from) x.style.transition = `transform ${SHIFT_MS}ms ${EASE}`;
       });
@@ -380,43 +416,71 @@ function useTabReorder(stripRef: { current: HTMLDivElement | null }, vertical: b
       }
       const fr = rects[from];
       if (!fr) return;
-      let dA = along(ev) - a0;
-      if (mode === "member") {
-        // 工作区内只能在组内换序：沿轴钳在组的两端之间
+      const p = along(ev);
+      lastPointerAlong = p;
+      const rawDA = p - a0;
+      const dC = cross(ev) - c0;
+      const outAlong =
+        mode === "member" &&
+        vertical &&
+        bandRect !== null &&
+        (p < aStart(bandRect) - OUT_ALONG_PX || p > aEnd(bandRect) + OUT_ALONG_PX);
+      const out = mode === "member" && (Math.abs(dC) > OUT_PX || outAlong);
+      let dA = rawDA;
+      if (mode === "member" && !out) {
+        // 工作区内只在组内换序：沿轴钳在组的两端之间；一旦拖出底板范围立刻释放自由跟随
         const minD = aStart(rects[0]!) - aStart(fr);
         const maxD = aEnd(rects[rects.length - 1]!) - aEnd(fr);
         dA = Math.max(minD, Math.min(maxD, dA));
       }
-      const dC = cross(ev) - c0;
-      const out = mode === "member" && Math.abs(dC) > OUT_PX;
 
-      // 停留检测（独立标签之间的组合意图；工作区整体与组内拖拽不触发）
+      // ① 已有工作区直接拖入检测（零等待、静态矩形命中、支持展开/折叠与底板头，工作区不躲避鼠标）
+      let hitBand: HTMLElement | null = null;
+      if (mode === "tab" || (mode === "member" && out)) {
+        for (const target of allBandTargets) {
+          const pad = Math.min(6, aSize(target.rect) * 0.18);
+          if (p > aStart(target.rect) + pad && p < aEnd(target.rect) - pad) {
+            hitBand = target.el;
+            break;
+          }
+        }
+      }
+      setDropBand(hitBand);
+
+      // ② 独立标签之间停留新建工作区检测（仅独立标签彼此悬停时触发；静态矩形，不随让位跳动）
       let hoverEl: HTMLElement | null = null;
-      if (mode === "tab" && !out) {
-        strip.querySelectorAll<HTMLElement>(".ex-tab").forEach((x) => {
-          if (x === dragEl || x.classList.contains("is-home")) return;
-          const wsOther = allTabs().find((t) => t.id === x.getAttribute("data-tab-id"))?.workspaceId ?? null;
-          if (wsOther !== null && wsOther === dragWsId) return;
-          const r = x.getBoundingClientRect();
-          const p = along(ev);
-          if (p > aStart(r) + aSize(r) * EDGE && p < aEnd(r) - aSize(r) * EDGE) hoverEl = x;
-        });
+      if (mode === "tab" && !hitBand) {
+        for (let i = 0; i < els.length; i++) {
+          if (i === from) continue;
+          const x = els[i]!;
+          if (!x.classList.contains("ex-tab") || x.classList.contains("is-home")) continue;
+          const r = rects[i]!;
+          if (p > aStart(r) + aSize(r) * EDGE && p < aEnd(r) - aSize(r) * EDGE) {
+            hoverEl = x;
+            break;
+          }
+        }
       }
       if (hoverEl !== dwellEl) {
         clearDwell();
-        const he = hoverEl as HTMLElement | null;
-        if (he) {
-          dwellEl = he;
+        if (hoverEl) {
+          dwellEl = hoverEl;
+          const targetEl = hoverEl;
           dwellTimer = window.setTimeout(() => {
             dwellTimer = null;
-            frameEl = he;
-            he.setAttribute("data-ws-frame", "1");
+            frameEl = targetEl;
+            targetEl.setAttribute("data-ws-frame", "1");
           }, DWELL_MS);
         }
       }
 
-      if (!hoverEl) {
-        // 让位：中心点落在被拖单元中心之前的其余单元个数即为最终下标
+      if (hitBand || hoverEl || out) {
+        // 拖入目标工作区 / 停留合并 / 已拖出原工作区时，原列其他项保持归位不抖动
+        els.forEach((x, i) => {
+          if (i !== from) x.style.transform = "";
+        });
+      } else {
+        // 普通让位：中心点落在被拖单元中心之前的其余单元个数即为最终下标
         const center = aStart(fr) + dragSize / 2 + dA;
         let count = 0;
         els.forEach((x, i) => {
@@ -428,8 +492,8 @@ function useTabReorder(stripRef: { current: HTMLDivElement | null }, vertical: b
         els.forEach((x, i) => {
           if (i === from) return;
           let shift = 0;
-          if (from < dest && i > from && i <= dest) shift = -dragSize;
-          else if (dest < from && i >= dest && i < from) shift = dragSize;
+          if (from < dest && i > from && i <= dest) shift = -dragStride;
+          else if (dest < from && i >= dest && i < from) shift = dragStride;
           x.style.transform = shift ? tAlong(shift) : "";
         });
       }
@@ -437,7 +501,7 @@ function useTabReorder(stripRef: { current: HTMLDivElement | null }, vertical: b
       lastOut = out;
       const dragEl2 = els[from]!;
       dragEl2.style.transition = "none";
-      dragEl2.style.transform = out ? `${tAlong(dA)} ${tCross(dC)}` : tAlong(dA);
+      dragEl2.style.transform = out && !outAlong ? `${tAlong(dA)} ${tCross(dC)}` : tAlong(dA);
       dragEl2.style.zIndex = "6";
       dragEl2.style.position = "relative";
     };
@@ -450,6 +514,7 @@ function useTabReorder(stripRef: { current: HTMLDivElement | null }, vertical: b
         x.style.position = "";
       });
       dragEl.removeAttribute("data-ws-dragging");
+      setDropBand(null);
     };
 
     /** 其余单元按 lane 顺序展开为标签 id，供换算成 state.tabs 的下标 */
@@ -474,6 +539,7 @@ function useTabReorder(stripRef: { current: HTMLDivElement | null }, vertical: b
       const fr = rects[from];
       if (!fr) {
         clearDwell();
+        setDropBand(null);
         setDragId(null);
         return;
       }
@@ -486,7 +552,29 @@ function useTabReorder(stripRef: { current: HTMLDivElement | null }, vertical: b
       }
       const fallback = order.indexOf(dragIds[0] ?? "");
 
-      // 组合意图：停留框内松手 → 挨到目标之后，再归并
+      // ① 直接拖入已有工作区（独立标签入组 / 从工作区 A 跨拖进工作区 B）
+      if (dropBandEl && (mode === "tab" || (mode === "member" && lastOut))) {
+        const targetWsId = dropBandEl.getAttribute("data-ws-id");
+        clearDwell();
+        setDropBand(null);
+        if (targetWsId) {
+          const members = allTabs().filter((t) => t.workspaceId === targetWsId && !dragSet.has(t.id));
+          const anchorId = members[members.length - 1]?.id;
+          const at = anchorId ? restIds.indexOf(anchorId) + 1 : restIds.length;
+          transformsDirty.current = true;
+          flushSync(() => {
+            setTabsWorkspace(dragIds, targetWsId);
+            moveTabsBlock(dragIds, at);
+            setDragId(null);
+          });
+          cleanupVisual();
+          settleAfterDrop();
+          return;
+        }
+      }
+      setDropBand(null);
+
+      // ② 停留新建工作区：停留框内松手 → 挨到目标之后，再弹窗命名建组
       if (frameEl && !lastOut && mode === "tab") {
         const tgt = frameEl as HTMLElement;
         const targetId = tgt.getAttribute("data-tab-id");
@@ -508,11 +596,26 @@ function useTabReorder(stripRef: { current: HTMLDivElement | null }, vertical: b
       clearDwell();
 
       if (lastOut) {
-        // 脱离工作区：放到工作区的前或后，不切开工作区
+        // ③ 脱离工作区：按真实松手位置插入顶层顺序（不切开任何工作区）
+        const otherTop = allTopLanes
+          .map((entry) => ({
+            ids: entry.lane.ids.filter((id) => !dragSet.has(id)),
+            rect: entry.rect,
+          }))
+          .filter((entry) => entry.ids.length > 0);
         let at: number;
-        if (flat.length === 0) at = fallback;
-        else if (k * 2 <= flat.length) at = restIds.indexOf(flat[0]!);
-        else at = restIds.indexOf(flat[flat.length - 1]!) + 1;
+        if (otherTop.length === 0) {
+          at = fallback;
+        } else {
+          const nextEntry = otherTop.find((entry) => aStart(entry.rect) + aSize(entry.rect) / 2 > lastPointerAlong);
+          if (nextEntry) {
+            at = restIds.indexOf(nextEntry.ids[0]!);
+          } else {
+            const lastEntry = otherTop[otherTop.length - 1]!;
+            at = restIds.indexOf(lastEntry.ids[lastEntry.ids.length - 1]!) + 1;
+          }
+          if (at < 0) at = fallback;
+        }
         transformsDirty.current = true;
         flushSync(() => {
           setTabsWorkspace(dragIds, null);
@@ -676,6 +779,7 @@ function pageGlyph(page: Page): (p: { width?: number; height?: number }) => Reac
     case "gitlab": return IconGitLab;
     case "thubook": return IconBook;
     case "xiaoda": return IconXiaoda;
+    case "gateway": return IconGateway;
     case "info": return IconInfo;
     case "life": return IconCard;
     case "reserve": return IconCalendar;
@@ -714,11 +818,12 @@ function TabGlyph({ page, star, boardIcon, pluginIcon }: {
   return <span className={"ex-tab-glyph" + (key === "fist" ? " is-fist" : "")} aria-hidden="true"><G width={14} height={14} /></span>;
 }
 
-export function TabStrip(): ReactNode {
+export function TabStrip({ macSidebar = false }: { macSidebar?: boolean } = {}): ReactNode {
   const uiLocale = useUiLocale();
 
   useTabTitleTick(); // 15s 节拍：数据快照晚于开 tab 时，实体名自动升级
   const { tabs, activeId } = useExplorerTabs();
+  const visibleTabs = useMemo(() => (macSidebar ? tabs.filter((t) => t.kind !== "home") : tabs), [macSidebar, tabs]);
   /* 插件页图标由插件注册时提供；OnePage 标签用当前打开的板自己的 icon。 */
   const pluginTabs = useSyncExternalStore(subscribePluginTabs, pluginTabsSnapshot, pluginTabsSnapshot);
   const pluginIcons = useMemo(() => new Map(pluginTabs.map((t) => [t.pageKey, t.iconSvg ?? ""] as const)), [uiLocale, pluginTabs]);
@@ -827,8 +932,9 @@ export function TabStrip(): ReactNode {
   /* ⑧ 悬停小窗：pointerenter 计 600ms、leave/滚动清除；事件委托在顶栏上
      （复制钮/齿轮是 Layout 的 DOM，不改它的文件）；只认 pointerType === "mouse"。 */
   const favs = useFavs();
-  const vertical = useTabLayoutMode() === "v";
+  const vertical = macSidebar || useTabLayoutMode() === "v";
   const [pendingGroup, setPendingGroup] = useState<GroupDrop | null>(null);
+  const [pendingSingle, setPendingSingle] = useState<string | null>(null);
   const phoneUi = useIsPhone();
   const drag = useTabReorder(stripRef, vertical, (d) => {
     if (d.targetWsId) setTabsWorkspace([d.dragId], d.targetWsId);
@@ -1001,16 +1107,26 @@ export function TabStrip(): ReactNode {
   };
   /** 标签操作菜单（鼠标右键与触屏长按共用一份坐标形态） */
   const openTabMenuAt = (x: number, y: number, t: ExplorerTab): void => {
+    const pageTabCount = tabs.filter((item) => item.kind !== "home").length;
     const items: MenuItem[] = [
       { label: i18n("components.explorer.tabstrip.c6a451fd4a5b"), onSelect: () => focusTab(t.id) },
       { label: i18n("components.explorer.tabstrip.0bd930dcb332"), onSelect: () => duplicateTab(t.id) },
       { label: i18n("components.explorer.tabstrip.e5d7d964c0e2"), onSelect: () => closeTab(t.id), sepBefore: true },
-      { label: isStarred(t) ? i18n("components.explorer.tabstrip.6e00cb5b1b1c") : i18n("components.explorer.tabstrip.7788d86c6f5d"), onSelect: () => toggleOnePage(t) },
     ];
+    if (pageTabCount > 1) {
+      items.push({ label: i18n("components.explorer.tabdrawer.b92d86f4f557"), onSelect: () => closeOtherTabs(t.id) });
+    }
+    items.push({ label: isStarred(t) ? i18n("components.explorer.tabstrip.6e00cb5b1b1c") : i18n("components.explorer.tabstrip.7788d86c6f5d"), onSelect: () => toggleOnePage(t), sepBefore: true });
     if (t.workspaceId) {
       items.push({ label: i18n("components.explorer.tabstrip.8bcb372db593"), onSelect: () => setTabWorkspace(t.id, null), sepBefore: true });
       const ws = explorerSnapshot().workspaces.find((w) => w.id === t.workspaceId);
       if (ws) items.push({ label: i18n("components.explorer.tabstrip.40561d059752"), onSelect: () => dissolveWorkspace(ws.id), danger: true });
+    } else {
+      items.push({ label: i18n("components.explorer.tabstrip.946897d10708"), onSelect: () => setPendingSingle(t.id), sepBefore: true });
+      const activeWorkspaces = explorerSnapshot().workspaces.filter((w) => w.live && tabs.some((item) => item.workspaceId === w.id));
+      for (const ws of activeWorkspaces) {
+        items.push({ label: `+ ${ws.name}`, onSelect: () => setTabWorkspace(t.id, ws.id) });
+      }
     }
     openContextMenu(x, y, items);
   };
@@ -1074,7 +1190,7 @@ export function TabStrip(): ReactNode {
     };
   }, [clearTip]);
   /* 标签布局签名：新增/关闭/换工作区/折叠工作区都会改变其他标签的位置。 */
-  const groupKey = groupTabs(tabs)
+  const groupKey = groupTabs(visibleTabs)
     .map((g) => `${g.key}:${g.ws ? (g.ws.collapsed ? "c" : "o") : "-"}:${g.tabs.map((t) => t.id).join(",")}`)
     .join("|");
 
@@ -1130,9 +1246,9 @@ export function TabStrip(): ReactNode {
   }, [activeId]);
 
   return (
-    <div className="ex-tabstrip-wrap"> {/* 定位基准层：Indi 必须在 overflow 容器外，否则随滚动跑出视口 */}
+    <div className={"ex-tabstrip-wrap" + (macSidebar ? " is-mac-sidebar" : "")}> {/* 定位基准层：Indi 必须在 overflow 容器外，否则随滚动跑出视口 */}
       <div
-        className={"ex-tabstrip" + (vertical ? " is-vertical" : "")}
+        className={"ex-tabstrip" + (vertical ? " is-vertical" : "") + (macSidebar ? " is-mac-sidebar" : "")}
         role="tablist"
         aria-label={i18n("components.explorer.tabstrip.a626aad412b7")}
         ref={stripRef}
@@ -1142,7 +1258,10 @@ export function TabStrip(): ReactNode {
         onPointerCancel={phoneUi ? onStripPointerUp : undefined}
         onClickCapture={onStripClickCapture}
       >
-      {groupTabs(tabs).map((g) => {
+      {macSidebar && visibleTabs.length === 0 ? (
+        <div className="mac-empty-tabs">{i18n("macShell.emptyTabs")}</div>
+      ) : null}
+      {groupTabs(visibleTabs).map((g) => {
         const inner = (g.ws?.collapsed ? [] : g.tabs).map((t) => {
         const active = t.id === activeId;
         const isHome = t.kind === "home";
@@ -1156,7 +1275,14 @@ export function TabStrip(): ReactNode {
             className={"ex-tab" + (active ? " is-active" : "") + (isHome ? " is-home" : "") + (drag.dragId === t.id ? " is-dragging" : "")}
             role="tab"
             aria-selected={active}
+            title={full}
             onContextMenu={isHome ? undefined : (e) => openTabMenu(e, t)}
+            onAuxClick={isHome ? undefined : (e) => {
+              if (e.button === 1) {
+                e.preventDefault();
+                closeTab(t.id);
+              }
+            }}
           >
             <button className="ex-tab-main" onClick={() => focusTab(t.id)}>
               {isHome ? <span className="ex-tab-glyph" aria-hidden="true"><IconHome width={14} height={14} /></span> : <TabGlyph page={t.page} star={glyphOf(t)} boardIcon={boardIcon} pluginIcon={pluginIcons.get(t.page)} />}
@@ -1186,27 +1312,37 @@ export function TabStrip(): ReactNode {
           </div>
         );
       })}
-      <button
-        className="ex-tab-add"
-        title={i18n("components.explorer.tabstrip.c3b5c8e51c87")}
-        aria-label={i18n("components.explorer.tabstrip.9c5d341609cd")}
-        onClick={() => openTab("homepage", null, { forceNew: true })}
-      >
-        <IconPlus width={14} height={14} />
-      </button>
+      {!macSidebar ? (
+        <button
+          className="ex-tab-add"
+          title={i18n("components.explorer.tabstrip.c3b5c8e51c87")}
+          aria-label={i18n("components.explorer.tabstrip.9c5d341609cd")}
+          onClick={() => openTab("homepage", null, { forceNew: true })}
+        >
+          <IconPlus width={14} height={14} />
+        </button>
+      ) : null}
 
-      {tip ? <TabstripTip tip={tip} /> : null}
-      {pendingGroup ? (
+      {!macSidebar && tip ? <TabstripTip tip={tip} /> : null}
+      {pendingGroup || pendingSingle ? (
         <WorkspaceCreateDialog
-          onCancel={() => setPendingGroup(null)}
-          onCreate={(o) => {
-            createLiveWorkspace(o, [pendingGroup.dragId, pendingGroup.targetId]);
+          onCancel={() => {
             setPendingGroup(null);
+            setPendingSingle(null);
+          }}
+          onCreate={(o) => {
+            if (pendingGroup) {
+              createLiveWorkspace(o, [pendingGroup.dragId, pendingGroup.targetId]);
+              setPendingGroup(null);
+            } else if (pendingSingle) {
+              createLiveWorkspace(o, [pendingSingle]);
+              setPendingSingle(null);
+            }
           }}
         />
       ) : null}
       </div>
-      {scrollable ? (
+      {!macSidebar && scrollable ? (
         <div
           className="ex-tabstrip-indi"
           ref={indiRef}

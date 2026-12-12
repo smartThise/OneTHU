@@ -30,7 +30,7 @@ import { parseCasFormHtml } from "../auth/cas.js";
 import { decodeUrl, webvpnWrap } from "../crypto/webvpn.js";
 import { ID_PREFIX } from "../auth/cas.js";
 import { encryptPassword } from "../crypto/sm2.js";
-import { isXkCourseTable, isXkEnglishSessionError, isXkIdentityPage, isXkConfirmationPage, isXkSessionError, xkColumnIndex, xkHeaderCells, xkRejectionMessage } from "./html-language.js";
+import { isXkCourseTable, isXkEnglishSessionError, isXkIdentityPage, isXkConfirmationPage, isXkSessionError, xkColumnIndex, xkHeaderCells, xkWriteNotice } from "./html-language.js";
 
 const ZHJWXK = "http://zhjwxk.cic.tsinghua.edu.cn";
 
@@ -436,8 +436,10 @@ function isXkDeadHtml(html: string): boolean {
   return isXkSessionError(html);
 }
 
-async function proxyZhjwxkApi(s: ZhjwxkSession, entry: ZhjwxkEntry, zhjwxkPath: string): Promise<string> {
-  const html = await xkHttp(s).text(ZHJWXK + zhjwxkPath, {}, { validateStatus: true });
+async function proxyZhjwxkApi(s: ZhjwxkSession, entry: ZhjwxkEntry, zhjwxkPath: string, signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted();
+  const html = await xkHttp(s).text(ZHJWXK + zhjwxkPath, { signal }, { validateStatus: true });
+  signal?.throwIfAborted();
   if (!isXkDeadHtml(html)) {
     entry.at = Date.now();
     return html;
@@ -449,7 +451,8 @@ async function proxyZhjwxkApi(s: ZhjwxkSession, entry: ZhjwxkEntry, zhjwxkPath: 
   // 无条件护栏曾把这条救回路挡死（16:48 失败后无人再试）。3s 失败冷却挡风暴。
   if (entryCache.get(s) && Date.now() - lastXkReloginAt > 60_000) entryCache.delete(s);
   await ensure(s);
-  const retried = await xkHttp(s).text(ZHJWXK + zhjwxkPath, {}, { validateStatus: true });
+  signal?.throwIfAborted();
+  const retried = await xkHttp(s).text(ZHJWXK + zhjwxkPath, { signal }, { validateStatus: true });
   entry.at = Date.now();
   return retried;
 }
@@ -987,11 +990,14 @@ async function postZhjwxkApi(
   entry: ZhjwxkEntry,
   path: string,
   form: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<string> {
+  signal?.throwIfAborted();
   const html = await xkHttp(s).text(ZHJWXK + path, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(form).toString(),
+    signal,
   });
   entry.at = Date.now();
   return html;
@@ -1115,8 +1121,10 @@ export async function searchXkCourses(
     kctsm?: string;
     onlyAvailable?: boolean;
     gradAvail?: boolean;
+    signal?: AbortSignal;
   } = {},
 ): Promise<XkSearchResult> {
+  opts.signal?.throwIfAborted();
   const { entry, semester } = await ensure(s, opts.semester);
   const page = Math.max(1, opts.page ?? 1);
   // 手工拼查询串（URLSearchParams 会把 %XX 再编码成 %25XX）：中文一律 GBK 百分号编码——
@@ -1137,7 +1145,7 @@ export async function searchXkCourses(
   if (opts.kctsm) parts.push(`p_kctsm=${encodeURIComponent(opts.kctsm)}`);
   if (opts.onlyAvailable) parts.push("p_bkskyl_ig=0");
   if (opts.gradAvail) parts.push("p_yjskyl_ig=0");
-  const html = await proxyZhjwxkApi(s, entry, `/xkBks.vxkBksJxjhBs.do?${parts.join("&")}&_t=${Date.now()}`);
+  const html = await proxyZhjwxkApi(s, entry, `/xkBks.vxkBksJxjhBs.do?${parts.join("&")}&_t=${Date.now()}`, opts.signal);
   assertNotDenied(s, html);
   const rows = parseXkCatalogPage(html);
   const pager = parsePagerInfo(html);
@@ -1153,14 +1161,15 @@ export async function searchXkCourses(
   if (opts.kch?.trim() && !/^\d+$/.test(opts.kch.trim())) {
     const tabRows = await searchXkCoursesByTab(
       {
-        get: (url) => proxyZhjwxkApi(s, entry, url),
-        post: (url, fields) => postZhjwxkApi(s, entry, url, fields),
+        get: (url) => proxyZhjwxkApi(s, entry, url, opts.signal),
+        post: (url, fields) => postZhjwxkApi(s, entry, url, fields, opts.signal),
         semester: async () => semester,
         assertAlive: (html) => assertNotDenied(s, html),
         tokenRe: TOKEN_RE,
       },
       { semester, kch: opts.kch.trim() },
     );
+    opts.signal?.throwIfAborted();
     if (tabRows.length) return { rows: tabRows, page: 1, hasMore: false, totalPages: 1, totalRows: tabRows.length, pageKind: "empty" };
   }
   return { rows, page, hasMore: false, totalPages, pageKind: "empty" };
@@ -1220,34 +1229,32 @@ export async function fetchXkVolunteerByDept(
   }
   // Ty：体育志愿无院系轴，全量 ≤20 页（force 重拉）
   if (opts.hasSports && (opts.force || !opts.doneMap.ty)) {
+    delete opts.doneMap.ty;
     try {
       const first = `/xkBks.xkBksZytjb.do?m=tbzySearchTy&p_xnxq=${semester}`;
       const fh = await proxyZhjwxkApi(s, entry, first);
       assertNotDenied(s, fh);
       const pg = parsePagerInfo(fh);
-      const pageCount = Math.min(pg.pages > 0 ? pg.pages : 1, 20);
-      const rows: Record<string, XkVolRow> = {};
-      const consume = (h: string): void => {
-        for (const [k, v] of Object.entries(parseVolSportsRows(h))) {
-          const prev: XkVolRow | undefined = rows[k];
-          rows[k] = {
-            code: v.code,
-            seq: v.seq,
-            department: prev?.department ?? "",
-            capacity: v.capacity,
-            applied: v.applied,
-            volRequired: prev?.volRequired ?? "",
-            volElective: prev?.volElective ?? "",
-            volOptional: prev?.volOptional ?? "",
-            volSports: v.volSports || prev?.volSports || "",
-          };
+      const pageCount = Math.min(pg.pages || 20, 20);
+      const rows = parseVolSportsRows(fh);
+      let incomplete = false;
+      // The sports pager shares server-side navigation state. Concurrent
+      // requests may return duplicate pages. Walk it in order and include
+      // page=1 to cover both zero-based and one-based pagination.
+      if (Object.keys(rows).length) for (let page = 1; page <= pageCount; page++) {
+        try {
+          const html = await proxyZhjwxkApi(s, entry, `${first}&page=${page}&_t=${Date.now()}`);
+          const batch = parseVolSportsRows(html);
+          const added = Object.keys(batch).some(key => !(key in rows));
+          Object.assign(rows, batch);
+          if (page >= 2 && !added && !pg.pages) break;
+        } catch {
+          incomplete = true;
         }
-      };
-      consume(fh);
-      await pullPages(first, pageCount, consume);
+      }
       if (opts.onRows) opts.onRows(rows);
       Object.assign(map, rows);
-      opts.doneMap.ty = Date.now();
+      if (Object.keys(rows).length && !incomplete) opts.doneMap.ty = Date.now();
     } catch {
       /* 体育统计失败容忍（v1.4.9 同款） */
     }
@@ -1297,7 +1304,20 @@ export async function getXkQueueData(
   const first = await proxyZhjwxkApi(s, entry, `/xkBks.vxkBksXkbBs.do?m=xkqkSearch&p_xnxq=${semester}`);
   assertNotDenied(s, first);
   if (!first.includes("gridData")) return { map: {}, phase: false };
-  const map: Record<string, XkQueueInfo> = parseXkQueueGrid(first);
+  const map: Record<string, XkQueueInfo> = {};
+  const queueKeys = new Map<string, string>();
+  const mergeQueueRows = (rows: Record<string, XkQueueInfo>): number => {
+    let added = 0;
+    for (const [key, value] of Object.entries(rows)) {
+      const normalized = key.replace(/_(\d+)$/, (_, seq: string) => "_" + normSeq(seq));
+      if (queueKeys.has(normalized)) continue;
+      queueKeys.set(normalized, key);
+      map[key] = value;
+      added++;
+    }
+    return added;
+  };
+  mergeQueueRows(parseXkQueueGrid(first));
   // 渐进上屏（插件同感：xkqkSearch 一发全量帽/余量，先渲染，排队数逐门后补——
   // 旧版等全部逐门爬完才 setQueueMap，切队列模式白等数秒）
   opts.onPartial?.({ ...map }, Object.keys(map).length > 0);
@@ -1336,17 +1356,13 @@ export async function getXkQueueData(
         try {
           const p0 = await kylPage(code, 0);
           if (!p0.includes("gridData")) continue;
-          for (const [k, v] of Object.entries(parseXkQueueGrid(p0))) if (!map[k]) map[k] = v;
+          mergeQueueRows(parseXkQueueGrid(p0));
           const tp = /共\s*(\d+)\s*页/.exec(p0);
           const totalPages = Math.min(tp ? parseInt(tp[1]!, 10) : 1, 10);
           for (let p = 1; p < totalPages; p++) {
             const html = await kylPage(code, p);
             if (!html.includes("gridData")) break;
-            let added = 0;
-            for (const [k, v] of Object.entries(parseXkQueueGrid(html))) {
-              if (!map[k]) { map[k] = v; added++; }
-            }
-            if (added === 0) break;
+            if (mergeQueueRows(parseXkQueueGrid(html)) === 0) break;
           }
         } catch { /* 单课失败：跳过，下轮刷新补 */ }
       }
@@ -1366,8 +1382,8 @@ export async function getXkQueueData(
       const arr = JSON.parse(qHtml) as Array<{ kch: string; kxh: string; dlrs: string }>;
       if (Array.isArray(arr)) {
         for (const o of arr) {
-          const k = `${o.kch}_${o.kxh}`;
-          if (map[k]) map[k] = { ...map[k]!, qQueue: parseInt(o.dlrs) || 0 };
+          const key = queueKeys.get(`${o.kch}_${normSeq(String(o.kxh))}`);
+          if (key) map[key] = { ...map[key]!, qQueue: parseInt(o.dlrs) || 0 };
         }
         fails = 0;
       }
@@ -1407,11 +1423,15 @@ function hasSelected(html: string, code: string, seq: string): boolean {
   return parseXkSelectedFull(html).some(row => row.code === code && normSeq(row.seq) === normSeq(seq));
 }
 
-/** 业务拒绝字典（NextTHUxk 2.0 实证回移）：时间冲突/学分上限/先修不符等教务拒绝
- *  页此前落进轮询兜底，用户只看到「未生效」而不知道原因。成功串必须先行短路。 */
-function rejectOf(html: string): XkWriteResult | null {
-  const message = xkRejectionMessage(html);
-  return message ? { ok: false, msg: message, where: "none" } : null;
+function writeResultOf(html: string, operation: "select" | "drop" | "volunteer"): XkWriteResult | null {
+  if (isXkDeadHtml(html)) return { ok: false, msg: "操作被拒绝（会话失效）", where: "none" };
+  const notice = xkWriteNotice(html, operation);
+  if (!notice) return null;
+  return {
+    ok: notice.ok,
+    msg: notice.message,
+    where: !notice.ok || operation === "drop" ? "none" : notice.queued ? "queue" : "selected",
+  };
 }
 
 /** 选课：GET 搜索页取一次性 token → POST save*Kc → 满员二次 POST saveBksKcDl（响应新 token）→ 轮询确认 */
@@ -1445,15 +1465,8 @@ export async function submitXkCourse(
   }
   if (opts.flag === "ty") fields.rxTyType = "";
 
-  const respond = (html: string): XkWriteResult | null => {
-    if (isXkDeadHtml(html)) return { ok: false, msg: "操作被拒绝（会话失效）", where: "none" };
-    if (html.includes("加入队列成功")) return { ok: true, msg: "已加入候补队列", where: "queue" };
-    if (html.includes("选课成功")) return { ok: true, msg: "选课成功", where: "selected" };
-    return rejectOf(html); // NextTHUxk 2.0：拒绝页明确失败并带出可读原因（不落轮询）
-  };
-
   let resp = await postZhjwxkApi(s, entry, "/xkBks.vxkBksXkbBs.do", fields);
-  let result = respond(resp);
+  let result = writeResultOf(resp, "select");
   if (!result && /是否排队|(?:join|enter) (?:the )?(?:waiting list|waitlist|queue)/i.test(resp) && resp.includes("saveBksKcDl")) {
     await sleep(1500); // v1.4.9：满员确认前置 1.5s
     const newToken = TOKEN_RE().exec(resp)?.[1];
@@ -1463,7 +1476,7 @@ export async function submitXkCourse(
     if (!newToken) return { ok: false, msg: "排队页未返回新 token，请稍后重试", where: "none" };
     queueFields.token = newToken;
     resp = await postZhjwxkApi(s, entry, "/xkBks.vxkBksXkbBs.do", queueFields);
-    result = respond(resp);
+    result = writeResultOf(resp, "select");
   }
   if (result) return result;
 
@@ -1489,6 +1502,10 @@ export async function dropXkCourse(
     ? await proxyZhjwxkApi(s, entry, `/xkBks.vxkBksXkbBs.do?m=dlSearchTab&p_xnxq=${semester}`)
     : await proxyZhjwxkApi(s, entry, `/xkBks.vxkBksXkbBs.do?m=yxSearchTab&p_xnxq=${semester}&tokenPriFlag=yx`);
   assertNotDenied(s, tokenPage);
+  if (!opts.isQueue && parseXkSelectedFull(tokenPage).some(row =>
+    row.withdrawLocked && row.code === opts.code && normSeq(row.seq) === normSeq(opts.seq))) {
+    return { ok: false, msg: "教务标记为不可退选", where: "selected" };
+  }
   const token = TOKEN_RE().exec(tokenPage)?.[1];
   if (!token) return { ok: false, msg: "无法获取 token", where: "none" };
   const form: Record<string, string> = opts.isQueue
@@ -1506,9 +1523,8 @@ export async function dropXkCourse(
         p_del_id: `${semester};${opts.code};${opts.seq};`,
       };
   const resp = await postZhjwxkApi(s, entry, "/xkBks.vxkBksXkbBs.do", form);
-  if (isXkDeadHtml(resp)) return { ok: false, msg: "操作被拒绝（会话失效）", where: "none" };
-  const dropRej = rejectOf(resp); // NextTHUxk 2.0：退课被拒（如非本人课程/不允许退选）明确带出
-  if (dropRej) return dropRej;
+  const result = writeResultOf(resp, "drop");
+  if (result) return result;
   for (let i = 0; i < 3; i++) {
     await sleep(500);
     const check = await proxyZhjwxkApi(
@@ -1527,14 +1543,19 @@ export async function dropXkCourse(
   return { ok: false, msg: opts.isQueue ? "退队结果未确认，请刷新候补列表" : "退选结果未确认，请刷新已选课程", where: "none" };
 }
 
-/** 调整志愿（changeZY），以写后回读的志愿值确认成功。 */
+/** 调整志愿（changeZY），优先使用教务回执，未知结果走回读。 */
 export async function changeXkVolunteer(
   s: ZhjwxkSession,
   opts: { semester?: string; code: string; seq: string; zy: number },
 ): Promise<XkWriteResult> {
+  if (![1, 2, 3].includes(opts.zy)) return { ok: false, msg: "无效的志愿档位", where: "none" };
   const { entry, semester } = await ensure(s, opts.semester);
   const tokenPage = await proxyZhjwxkApi(s, entry, `/xkBks.vxkBksXkbBs.do?m=yxSearchTab&p_xnxq=${semester}&tokenPriFlag=yx`);
   assertNotDenied(s, tokenPage);
+  const current = parseXkSelectedFull(tokenPage).find(row => row.code === opts.code && normSeq(row.seq) === normSeq(opts.seq));
+  if (!current) return { ok: false, msg: "在本学期未找到已选教学班", where: "none" };
+  if (current.zy === opts.zy && !current.priorityVolunteer) return { ok: true, msg: `当前已是第 ${opts.zy} 志愿`, where: "selected" };
+  if (current.priorityVolunteer) return { ok: false, msg: "优先志愿不可调整", where: "none" };
   const token = TOKEN_RE().exec(tokenPage)?.[1];
   if (!token) return { ok: false, msg: "无法获取 token", where: "none" };
   const resp = await postZhjwxkApi(s, entry, "/xkBks.vxkBksXkbBs.do", {
@@ -1545,19 +1566,23 @@ export async function changeXkVolunteer(
     token,
     tk: "",
     jhzy_kch: opts.code,
-    jhzy_kxh: opts.seq,
+    jhzy_kxh: current?.seq ?? opts.seq,
     jhzy_zy: String(opts.zy),
   });
-  if (isXkDeadHtml(resp)) return { ok: false, msg: "操作被拒绝（会话失效）", where: "none" };
-  const zyRej = rejectOf(resp); // NextTHUxk 2.0：志愿调整被拒明确带出（名额上限/时间冲突等）
-  if (zyRej) return zyRej;
-  await sleep(1000);
-  const check = await proxyZhjwxkApi(s, entry, `/xkBks.vxkBksXkbBs.do?m=yxSearchTab&p_xnxq=${semester}&tokenPriFlag=yx&_t=${Date.now()}`);
-  assertNotDenied(s, check);
-  const selected = parseXkSelectedFull(check).find(row => row.code === opts.code && normSeq(row.seq) === normSeq(opts.seq));
-  return selected?.zy === opts.zy
-    ? { ok: true, msg: `志愿已调整为第 ${opts.zy} 志愿`, where: "selected" }
-    : { ok: false, msg: "志愿调整结果未确认，请刷新已选课程", where: "none" };
+  const result = writeResultOf(resp, "volunteer");
+  if (result && !result.ok) return result;
+  let observed = current.zy;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await sleep(500);
+    const check = await proxyZhjwxkApi(s, entry, `/xkBks.vxkBksXkbBs.do?m=yxSearchTab&p_xnxq=${semester}&tokenPriFlag=yx&_t=${Date.now()}`);
+    assertNotDenied(s, check);
+    const selected = parseXkSelectedFull(check).find(row => row.code === opts.code && normSeq(row.seq) === normSeq(opts.seq));
+    if (selected?.zy === opts.zy && !selected.priorityVolunteer) {
+      return { ok: true, msg: `志愿已调整为第 ${opts.zy} 志愿`, where: "selected" };
+    }
+    if (selected?.zy) observed = selected.zy;
+  }
+  return { ok: false, msg: observed ? `志愿调整未确认，教务当前显示第 ${observed} 志愿` : "志愿调整结果未确认，请刷新已选课程", where: "none" };
 }
 
 /* ── 已选完整行（v1.4.9 fetchSelectedCourses：p_del_id + zyMap，退课/调志愿需要 seq）── */
@@ -1572,6 +1597,8 @@ export interface XkSelectedRow {
   typeLabel: string;
   zy: number;
   typeCode: string;
+  priorityVolunteer?: boolean;
+  withdrawLocked?: boolean;
 }
 
 export function parseXkSelectedFull(html: string): XkSelectedRow[] {
@@ -1595,17 +1622,23 @@ export function parseXkSelectedFull(html: string): XkSelectedRow[] {
     const input = [...row.matchAll(/<input\b[^>]*>/gi)].find(m => /\bname\s*=\s*["']p_del_id["']/i.test(m[0]))?.[0] ?? "";
     const val = /\bvalue\s*=\s*["']([^"']*)["']/i.exec(input)?.[1] ?? "";
     const parts = val.split(";");
-    const code = parts[1] ?? "";
-    const seq = parts[2] ?? "";
-    if (!code) continue;
     const tds = tdsOf(row);
     const cell = (i: number): string => (tds[i] ?? "").replace(/\s+/g, " ").trim();
     const field = (key: Parameters<typeof xkColumnIndex>[1], fallback: string): string => {
       const index = hasHeaders ? xkColumnIndex(headers, key) : -1;
       return index >= 0 ? cell(index) : fallback;
     };
+    const withdrawLocked = /不可退(?:课|选)?|(?:cannot|may not|not allowed to) (?:be )?(?:drop|withdraw)|^(?:locked|non[- ]?withdrawable)$/i.test(cell(0));
+    const lockedCode = withdrawLocked ? field("code", cell(3)) : "";
+    const lockedSeq = withdrawLocked ? field("seq", cell(5)) : "";
+    const code = parts[1] || (/^[A-Za-z0-9]{5,}$/.test(lockedCode) ? lockedCode : "");
+    const seq = parts[2] || (/^\d+$/.test(lockedSeq) ? lockedSeq : "");
+    if (!code || !seq) continue;
     const info = zyMap[`${code}_${seq}`] ?? { zy: 0, typeCode: "", typeLabel: "" };
     const priority = field("volunteer", cell(2));
+    const typeLabel = field("type", cell(1) || info.typeLabel);
+    const priorityVolunteer = /^(?:任选)?\s*优先志愿$|^priority (?:choice|preference)$/i.test(priority)
+      && (info.typeCode === "007" || /任选|^(?:free |optional )?elective$/i.test(typeLabel));
     const zyFromCell = /第([一二三])志愿/.exec(priority);
     const englishPriority = /\b([123])(?:st|nd|rd)?(?:\s+(?:choice|preference))?\b|\b(first|second|third)\s+(?:choice|preference)\b/i.exec(priority);
     const priorityValue = zyFromCell ? ({ 一: 1, 二: 2, 三: 3 }[zyFromCell[1] as "一" | "二" | "三"] ?? 0)
@@ -1622,9 +1655,13 @@ export function parseXkSelectedFull(html: string): XkSelectedRow[] {
       teacher: field("teacher", cell(7) || cell(2)),
       time: field("time", cell(6) || cell(3)),
       credits: parseFloat(field("credits", cell(8) || cell(4))) || 0,
-      typeLabel: field("type", isSports ? "体育" : cell(1) || info.typeLabel),
-      zy: info.zy || priorityValue,
-      typeCode: isSports ? "ty" : info.typeCode,
+      typeLabel: isSports ? "体育" : typeLabel,
+      zy: priorityVolunteer ? 0 : priorityValue || info.zy,
+      typeCode: isSports ? "ty" : priorityVolunteer ? "007" : info.typeCode
+        || (/必修|^required$/i.test(typeLabel) ? "006" : /限选|^(?:restricted|limited) elective$/i.test(typeLabel) ? "008"
+          : /任选|^(?:free |optional )?elective$/i.test(typeLabel) ? "007" : ""),
+      ...(priorityVolunteer ? { priorityVolunteer } : {}),
+      ...(withdrawLocked ? { withdrawLocked } : {}),
     });
   }
   return out;
@@ -1633,7 +1670,7 @@ export function parseXkSelectedFull(html: string): XkSelectedRow[] {
 /** 已选完整行（含 seq/zy/typeCode——退选、调志愿、名额校验都用它） */
 export async function getXkSelectedFull(
   s: ZhjwxkSession,
-  opts: { semester?: string } = {},
+  opts: { semester?: string; requireTable?: boolean } = {},
 ): Promise<XkSelectedRow[]> {
   const { entry, semester } = await ensure(s, opts.semester);
   const html = await proxyZhjwxkApi(
@@ -1642,7 +1679,9 @@ export async function getXkSelectedFull(
     `/xkBks.vxkBksXkbBs.do?m=yxSearchTab&p_xnxq=${semester}&tokenPriFlag=yx&_t=${Date.now()}`,
   );
   assertNotDenied(s, html);
-  return parseXkSelectedFull(html);
+  const rows = parseXkSelectedFull(html);
+  if (opts.requireTable && !rows.length && !isXkCourseTable(html)) throw new Error("未读取到教务已选课程表");
+  return rows;
 }
 
 /* ── 课程简介（v1.4.9 fetchCourseDetail：js.vjsKcbBs.do?m=showToXs）── */

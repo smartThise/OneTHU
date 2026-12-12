@@ -7,9 +7,10 @@ import { load } from 'cheerio';
 import { AuthRequiredError, webvpnWrap } from '@onethu/core';
 import { createNodeSession, type NodeSessionOptions } from './node/session.js';
 import { createManagedGateway, DEFAULT_ALLOWED_ORIGINS } from '@onethu/gateway/manager';
-import { GITLAB_ORIGIN, withSecureCampusOrigins } from '@onethu/gateway/routes';
+import { ASSESSMENT_ORIGIN, GITLAB_ORIGIN, withSecureCampusOrigins } from '@onethu/gateway/routes';
 import { createCampusProxySession } from './node/campusProxy.js';
 import { createClientIdentity } from './node/clientIdentity.js';
+import { createMadModelBroker } from './node/madmodel.js';
 import { createStore } from './store.js';
 import { createLearnService } from './learn.js';
 import { createNodeDownloader } from './download.js';
@@ -36,7 +37,7 @@ export { createNotificationService } from './notifications/index.mjs';
 export { createImGateway } from './im/index.mjs';
 export { createAssistant } from './assistant/index.mjs';
 export type { ServiceOperation, OperationContext } from './services/types.js';
-export const VERSION = '0.11.4-fix-3';
+export const VERSION = '0.11.5';
 export function defaultDataDir() {
   return path.join(process.platform === 'win32' ? (process.env.LOCALAPPDATA || path.join(os.homedir(),'AppData','Local')) : process.platform === 'darwin' ? path.join(os.homedir(),'Library','Application Support') : (process.env.XDG_DATA_HOME || path.join(os.homedir(),'.local','share')), 'OneTHU CLI');
 }
@@ -69,12 +70,17 @@ export async function createOneThu(options: Partial<NodeSessionOptions> & {dataD
       try { await runtime.ensureCampusService(origin,signal); }
       catch(error){
         signal?.throwIfAborted();
-        const authenticationFailed=error instanceof AuthRequiredError||(error as {code?:string}).code==='CAMPUS_SERVICE_SSO_REQUIRED';
-        if(origin==='https://info.tsinghua.edu.cn'&&authenticationFailed){
+        const code=(error as {code?:string}).code;
+        const authenticationFailed=error instanceof AuthRequiredError||code==='CAMPUS_SERVICE_SSO_REQUIRED';
+        const infoOrigin='https://info.tsinghua.edu.cn';
+        const assessmentNeedsInfo=origin===ASSESSMENT_ORIGIN&&(authenticationFailed
+          ||code==='CAMPUS_SERVICE_PORTAL_HTTP_302'||code==='CAMPUS_SERVICE_IDENTITY_REQUIRED');
+        if((origin===infoOrigin&&authenticationFailed)||assessmentNeedsInfo){
           if(!await clientIdentity.renewInfo(signal))throw error;
           // The GUI acknowledges only after publishing a verified same-owner
           // snapshot. Prove the adopted Info cookie again before retrying GET.
-          await runtime.ensureCampusService(origin,signal);
+          await runtime.ensureCampusService(infoOrigin,signal);
+          if(assessmentNeedsInfo)await runtime.ensureCampusService(origin,signal);
           return;
         }
         if(origin!=='https://zhjwxk.cic.tsinghua.edu.cn'||!authenticationFailed)throw error;
@@ -231,10 +237,15 @@ export async function createOneThu(options: Partial<NodeSessionOptions> & {dataD
   controls('plugins.uninstall','Remove an installed plugin',tuple([string]),async([id],ctx)=>{await ctx.beforeWrite();return (await plugins()).uninstall(id,{confirm:true});},true,true);
   controls('plugins.commands','List commands provided by an enabled plugin',tuple([string]),async([id])=>(await plugins()).commands(id));
   controls('plugins.call','Run a command from an enabled plugin',tuple([string,string,{type:'string'}],2),async([id,command,input=''],ctx)=>(await plugins()).call(id,command,input,{confirm:true,signal:ctx.signal,beforeWrite:ctx.beforeWrite}),true);
+  const madmodel=createMadModelBroker(runtime);
+  controls('madmodel.models','List live models exposed by Tsinghua MadModel',tuple([{type:'boolean'}],0),([force],ctx)=>madmodel.listModels(force===true,ctx.signal),false,true,false);
+  controls('madmodel.status','Check Tsinghua MadModel connectivity and cached server-side session state without exposing JWT',tuple([{type:'boolean'}],0),([verify],ctx)=>madmodel.status(verify===true,ctx.signal),false,true,false);
+  controls('madmodel.chat','Send a read-only chat completion request to Tsinghua MadModel via daemon-owned JWT',tuple([object]),([req],ctx)=>madmodel.chat(req,ctx.signal),false,true,true);
   const assistant=createAssistant({store,
     getAccount:()=>runtime.session.state==='ready'?runtime.session.username:null,
     listOperations:()=>[...operations.values()],
     dispatch:(operation:string,args:unknown[],control:any)=>call({operation,args},{source:'agent',signal:control.signal,beforeWrite:control.beforeWrite}),
+    provider:(body:any,{signal,model}:any)=>madmodel.chat({...(body??{}),model:model||body?.model},signal),
   });
   controls('agent.status','Inspect the assistant model configuration',tuple([]),()=>assistant.status());
   controls('agent.configure','Configure a model and explicit tool allowlist on this device',tuple([object]),async([config],ctx)=>{await ctx.beforeWrite();return assistant.configure(config,{confirm:true});},true,true);
@@ -318,6 +329,7 @@ export async function createOneThu(options: Partial<NodeSessionOptions> & {dataD
         let failure:unknown;
         // Storage failures must not leave child processes or the profile lock alive.
         clientIdentity.close();
+        madmodel.clear();
         const cleanup=[()=>managedCampusGateway.close(),()=>gateway.close(),()=>assistant.close(),()=>taskManager.close(),
           ...[...pluginHosts.values()].map(host=>()=>host.close()),
           ...[...notificationHosts.values()].map(host=>()=>host.close()),()=>store.flush(),()=>runtime.close()];

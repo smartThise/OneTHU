@@ -38,7 +38,7 @@ export function SemesterSelectionPage() {
           <>
             <PageAtomStar atomKey="learn-semester" title={i18n("pages.learn.semesterselectionpage.231ff6cd9b63")} />
             <BackButton to="learn" label={i18n("pages.learn.semesterselectionpage.e5da2c107242")} />
-            <Btn variant="outline" onClick={() => void reload()} disabled={state === "loading"}><IconRefresh width={14} height={14} />{i18n("pages.learn.semesterselectionpage.aee887434131")}</Btn>
+            <Btn variant="outline" onClick={() => void reload()} aria-busy={state === "loading"}><IconRefresh width={14} height={14} />{i18n("pages.learn.semesterselectionpage.aee887434131")}</Btn>
           </>
         }
       />

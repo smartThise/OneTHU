@@ -107,9 +107,10 @@ export function HwCarousel({ items, courseNameOf, courseLabelOf, semesterId, onP
       return () => cancelAnimationFrame(id);
     }
   }, [dragging, pos]);
-  // 指针兜底：即便元素级事件丢失（捕获失败等），window 级 pointerup 也能收尾；幂等调用
+  // 指针兜底：即便元素级事件丢失（捕获失败等），window 级 pointerup 也能收尾；走 ref 避免 n===0 早退触发 TDZ 或读旧闭包
+  const finishDragRef = useRef<(endY: number) => void>(() => undefined);
   useEffect(() => {
-    const onWinUp = (e: WindowEventMap["pointerup"]): void => finishDrag(e.clientY);
+    const onWinUp = (e: WindowEventMap["pointerup"]): void => finishDragRef.current(e.clientY);
     window.addEventListener("pointerup", onWinUp);
     window.addEventListener("pointercancel", onWinUp);
     return () => {
@@ -240,6 +241,7 @@ export function HwCarousel({ items, courseNameOf, courseLabelOf, semesterId, onP
     animatePos(target, Math.min(760, 300 + dist * 70), flinging ? "out" : "inout");
     reportFront(target);
   };
+  finishDragRef.current = finishDrag;
   // 用 Pointer Events 而非 Touch Events：实测本机 WebView 在手指移出卡片流后
   // 会直接掐断 touch 事件流（touchend/touchcancel 都收不到，实测 end=0/cancel=0），
   // 于是 dragging 永远为真、卡片停在两张之间。指针事件 + 指针捕获同场景 16/16 全达。

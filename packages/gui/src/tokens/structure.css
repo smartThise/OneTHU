@@ -69,6 +69,7 @@
   --og-ctl-pad-x-sm: 10px;
   --og-ctl-pad-x-md: 14px;
   --og-ctl-pad-x-lg: 18px;
+  --og-ctl-editor-min-h: 88px;
 
   /* ── 行与容器 ── */
   --og-row-h: 44px;
@@ -77,6 +78,21 @@
   --og-section-gap: var(--og-space-5);
   --og-page-max: 1160px;
   --og-page-pad-x: var(--og-space-7);
+
+  /* ── 学习页固定视口列表：顶部 chrome 扣减量与最小高度 ──
+     列表滚动收进卡片内部，高度按视口计算，避免超长列表超过合成层纹理上限。 */
+  --og-learn-list-offset: 376px;
+  --og-learn-list-offset-rail: 332px;
+  --og-learn-list-offset-filter: 460px;
+  --og-learn-list-offset-filter-rail: 412px;
+  --og-learn-list-offset-phone: 390px;
+  --og-learn-list-min-h: 260px;
+  --og-learn-list-min-h-phone: 240px;
+  --og-learn-assignment-offset: 494px;
+  --og-learn-assignment-offset-rail: 450px;
+  --og-learn-assignment-offset-phone: 508px;
+  --og-learn-assignment-min-h: 260px;
+  --og-learn-assignment-min-h-phone: 240px;
 
   /* ── 精细几何：组件内部的光学微调（不是布局网格 —— 布局一律用 --og-space-*） ── */
   --og-geo-hairline: 1px;
@@ -154,14 +170,15 @@
   /* ── 焦点环：键盘可达性标识，跨皮肤恒定 ── */
   --og-ring-width: 2px;
 
-  /* ── 动效：三档时长 + 四条曲线（进场 decelerate / 离场 accelerate / 常规 / 弹性） ── */
-  --og-dur-1: 100ms;
-  --og-dur-2: 160ms;
-  --og-dur-3: 220ms;
+  /* ── 动效：四档时长 + 四条曲线（唯一来源；应用 --dur-* / MD3 原语只能别名到这里） ── */
+  --og-dur-1: 140ms;
+  --og-dur-2: 200ms;
+  --og-dur-3: 300ms;
+  --og-dur-4: 500ms;
   --og-ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --og-ease-decelerate: cubic-bezier(0, 0, 0, 1);
-  --og-ease-accelerate: cubic-bezier(0.3, 0, 1, 1);
-  --og-ease-spring: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --og-ease-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --og-ease-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --og-ease-spring: cubic-bezier(0.34, 1.34, 0.5, 1);
 
   /* ── 层级：一处定义，不许 locally 拍数字 ──
      浮层段从 60 提到 **11000+（2026-10-14 z 横切**）：换血期旧壳 chrome 仍占
@@ -266,6 +283,7 @@
   --og-dur-1: 1ms;
   --og-dur-2: 1ms;
   --og-dur-3: 1ms;
+  --og-dur-4: 1ms;
   --og-ease-spring: linear;
 }
 
@@ -274,11 +292,12 @@
     --og-dur-1: 1ms;
     --og-dur-2: 1ms;
     --og-dur-3: 1ms;
+    --og-dur-4: 1ms;
     --og-ease-spring: linear;
   }
 }
 
-/* ── 平台轴：手机吃安全区 + 触屏密度 ── */
+/* ── 平台轴：手机安全区与工作台尺寸 ── */
 [data-og-platform="mobile"] {
   --og-clock-size: 44px;
   --og-safe-top: env(safe-area-inset-top, 0px);
@@ -286,20 +305,101 @@
   --og-safe-left: env(safe-area-inset-left, 0px);
   --og-safe-right: env(safe-area-inset-right, 0px);
   --og-page-max: 100%;
-}
-
-[data-og-platform="mobile"] {
   --og-workbench-gutter: 16px;
   --og-workbench-hero: 28px;
   --og-workbench-clock: 36px;
-  --og-workbench-header-h: 64px;
+  --og-workbench-header-h: 56px;
   --og-workbench-tabs-h: 52px;
   --og-workbench-service-h: 64px;
+  --og-mobile-dock-h: 60px;
 }
 
 /* Navigation, card exchange and timeline composition dimensions. */
 :root {
+  --og-selection-jump-w: 72px;
   --og-vault-chip-w: 64px;
+
+  /* macOS / iOS 26 / Android / Windows Next-Gen Liquid Shell geometry, optics & native typography */
+  --og-mac-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
+  --og-mac-font-text: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  --og-win-font-display: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --og-win-font-text: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --og-mac-ios-top-inset: 10px;
+  --og-mac-ios-top-h: 42px;
+  --og-mac-ios-pill-h: 38px;
+  --og-mac-ios-lights-w: 86px;
+  --og-mac-ios-dock-inset: 10px;
+  --og-mac-ios-dock-h: 52px;
+  --og-mac-ios-dock-gap: 8px;
+  --og-mac-ios-dock-btn-w: 66px;
+  --og-mac-ios-oneshot-h: 38px;
+  --og-mac-ios-oneshot-bottom: 70px;
+  --og-mac-ios-stage-top: 62px;
+  --og-mac-ios-stage-bottom: 132px;
+  --og-mac-ios-stage-bottom-simple: 78px;
+  --og-mac-ios-sheet-radius: 26px;
+  --og-mac-ios-grabber-w: 36px;
+  --og-mac-ios-grabber-h: 4px;
+  --og-mac-ios-badge-offset: 2px;
+  --og-mac-sidebar-w: 240px;
+  --og-mac-sidebar-inset: 10px;
+  --og-mac-sidebar-radius: 18px;
+  --og-mac-sidebar-item-radius: 10px;
+  --og-mac-sidebar-item-h: 32px;
+  --og-mac-traffic-clearance: 42px;
+  --og-mac-toolbar-h: 42px;
+  --og-mac-toolbar-collapsed-left: 90px;
+  --og-mac-pill-h: 34px;
+  --og-mac-mask-top-clear: 12px;
+  --og-mac-mask-top-solid: 56px;
+  --og-mac-capsule-max-w: 520px;
+  --og-mac-capsule-open-w: 620px;
+  --og-mac-edge-fade-top: 58px;
+  --og-mac-edge-fade-bottom: 24px;
+  --og-mac-hero-wash-h: 260px;
+  --og-mac-blur-sidebar: blur(32px) saturate(195%);
+  --og-mac-blur-sheet: blur(36px) saturate(195%);
+  --og-mac-blur-pill: blur(26px) saturate(185%);
+  --og-mac-blur-edge: blur(16px) saturate(145%);
+  --og-mac-settings-rail-w: 212px;
+  --og-mac-settings-head-h: 52px;
+  --og-mac-popover-w: 392px;
+  --og-mac-popover-head-h: 46px;
+  --og-mac-vault-w: 62px;
+  --og-mac-vault-h: 36px;
+  --og-mac-vault-menu-w: 204px;
+  --og-mac-vault-gap: 20px;
+  --og-mac-ease-apple: cubic-bezier(0.22, 1, 0.36, 1);
+  --og-mac-ease-spring: cubic-bezier(0.32, 1.24, 0.48, 1);
+  --og-mac-z-edge-fade: 56;
+  --og-mac-z-sidebar: 70;
+  --og-mac-z-toolbar: 72;
+  --og-mac-tracking-hero: -0.028em;
+  --og-mac-tracking-micro: 0.04em;
+  --og-mac-text-section: 11px;
+  --og-mac-text-hero: 28px;
+  --og-mac-dot-size: 7px;
+  --og-mac-icon-box: 22px;
+  --og-mac-sidebar-pad: 12px;
+  --og-mac-stage-top: 58px;
+  --og-mac-stage-bottom: 24px;
+  --og-mac-stage-gutter: 20px;
+  --og-mac-switch-w: 38px;
+  --og-mac-switch-h: 22px;
+  --og-mac-switch-knob: 18px;
+  --og-mac-switch-pad: 2px;
+  --og-mac-slider-track: 4px;
+  --og-mac-slider-knob: 18px;
+  --og-mac-progress-h: 5px;
+  --og-mac-seg-pad: 3px;
+  --og-mac-seg-h: 28px;
+  --og-mac-seg-radius: 10px;
+  --og-mac-check-size: 16px;
+  --og-mac-check-radius: 5px;
+  --og-mac-scrollbar-w: 6px;
+  --og-mac-card-radius: 14px;
+  --og-mac-control-radius: 9px;
+  --og-mac-ring-w: 3px;
   --og-mobile-tools-gap: 76px;
   --og-refresh-bottom: 80px;
   --og-navigation-clearance: 36px;
@@ -365,6 +465,4 @@ html[data-og-platform="mobile"] {
   --og-ctl-switch-h: 26px;
   --og-row-h: 48px;
   --og-radius-control: 12px;
-  --og-workbench-header-h: 56px;
-  --og-mobile-dock-h: 60px;
 }

@@ -31,11 +31,11 @@
   padding: var(--og-space-6);
   background: var(--og-scrim);
   overscroll-behavior: contain;
-  animation: og-fade-in var(--og-dur-2) var(--og-ease-decelerate) both;
+  animation: og-scrim-in var(--og-dur-2) var(--og-ease-decelerate) both;
 }
 
 .og-scrim.is-closing {
-  animation: og-fade-out var(--og-dur-2) var(--og-ease-accelerate) both;
+  animation: og-scrim-out var(--og-dur-2) var(--og-ease-accelerate) both;
   pointer-events: none;
 }
 
@@ -149,10 +149,18 @@
   --og-c-modal-w: calc(var(--og-space-10) * 12);
 }
 
-/* ── ⑥ Sheet：手机 = 底部表；桌面 = 缩小成居中面板（同一份 API） ── */
+/* ── ⑥ Sheet：手机 = 底部表；桌面 = 缩小成居中面板（同一份 API，支持 sm/md/lg 宽度档） ── */
 .og-sheet--center {
   --og-c-sheet-w: calc(var(--og-space-10) * 8);
   width: min(100%, var(--og-c-sheet-w));
+}
+
+.og-sheet--center.og-sheet--sm {
+  --og-c-sheet-w: calc(var(--og-space-10) * 6);
+}
+
+.og-sheet--center.og-sheet--lg {
+  --og-c-sheet-w: calc(var(--og-space-10) * 12);
 }
 
 .og-sheet--bottom {
@@ -350,7 +358,7 @@
 
 .og-tooltip {
   z-index: var(--og-z-tooltip);
-  max-width: calc(100vw - var(--og-space-8));
+  max-width: min(calc(100vw - var(--og-space-8)), var(--og-ctl-tooltip-max-w));
   padding: var(--og-space-2) var(--og-space-3);
   border-radius: var(--og-radius-md);
   background: var(--og-surface-inverse);
@@ -361,6 +369,10 @@
   pointer-events: none;
   transform-origin: center;
   animation: og-fade-in var(--og-dur-1) var(--og-ease-decelerate) both;
+}
+
+.og-tooltip.is-closing {
+  animation: og-fade-out var(--og-dur-1) var(--og-ease-accelerate) both;
 }
 
 .og-tooltip--top {

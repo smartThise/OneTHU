@@ -7,10 +7,17 @@
 .campus-gateway-flow { color: var(--og-content-1); font-weight: 600; }
 .campus-gateway-advanced { border-top: 1px solid var(--og-line-1); }
 .campus-gateway-credentials { display: flex; flex-wrap: wrap; align-items: end; gap: var(--og-space-3); padding: var(--og-space-3) var(--og-space-4); }
-.campus-gateway-credentials label { display: grid; gap: var(--og-space-2); flex: 1 1 220px; min-width: 0; font-size: var(--og-text-label); }
+.campus-gateway-credentials .og-field { flex: 1 1 220px; min-width: 0; }
 .campus-gateway-credentials input { width: 100%; font-family: var(--og-font-mono); }
+.gateway-page { max-width: 880px; margin-inline: auto; padding-bottom: var(--og-space-8); }
+.campus-gateway-hero-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--og-space-2); padding-inline: var(--og-space-4); padding-top: var(--og-space-2); }
+.campus-gateway-card-title { padding-inline: var(--og-space-4); padding-top: var(--og-space-2); }
+.campus-gateway-sites-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--og-space-3); padding-inline: var(--og-space-4); padding-top: var(--og-space-2); }
+.campus-gateway-add-row { display: flex; align-items: center; gap: var(--og-space-2); padding-inline: var(--og-space-4); }
+.campus-gateway-add-input { flex: 1 1 auto; min-width: 0; }
 @container (max-width: 600px) {
   .campus-gateway-settings .og-settings-row { flex-wrap: wrap; }
   .campus-gateway-settings .og-settings-row-main { flex-basis: 100%; }
   .campus-gateway-settings .og-settings-row-control { margin-inline-start: 0; }
+  .campus-gateway-add-row { flex-wrap: wrap; }
 }

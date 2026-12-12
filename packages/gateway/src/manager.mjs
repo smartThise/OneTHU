@@ -4,7 +4,7 @@ import { constants } from 'node:fs';
 import { mkdir, lstat, open, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createCampusGateway } from './index.mjs';
-import { GatewayError, normalizeAllowedOrigins, isCampusIdentityHost, originMembership } from './policy.mjs';
+import { GatewayError, normalizeAllowedOrigins, normalizeCustomSiteHost, isCampusIdentityHost, originMembership } from './policy.mjs';
 import { createCertificateAuthority } from './certificates.mjs';
 import { createPlatformIntegration } from './platform.mjs';
 import { openGatewayBrowser } from './browser.mjs';
@@ -18,9 +18,9 @@ import { createWindowsPeerAuthorizer } from './windowsPeer.mjs';
 import { createTrustedClientResolver } from './trustedClient.mjs';
 import { CLIENT_IDENTITY_HOST, CLIENT_BUSINESS_HOSTS } from './clientIdentity.mjs';
 import { gatewayCapabilities } from './capabilities.mjs';
-import {readEndpointHints,writeEndpointHints} from './endpointHints.mjs';
+import { readEndpointHints, writeEndpointHints } from './endpointHints.mjs';
 import { createCampusPassthrough } from './passthrough.mjs';
-import { serveManagement } from './management.mjs';
+import { BANNER_MODES, normalizeBannerMode } from './banner.mjs';
 export { createPacScript } from './pac.mjs';
 export { DEFAULT_UPSTREAM_ORIGINS } from './routes.mjs';
 
@@ -68,9 +68,7 @@ async function privateToken(directory) {
  * the network service's inherited proxy rules, or DIRECT when none apply. */
 async function servePac(origins, endpoint, fallback, options) {
   const path = options?.listener?.pacPath ?? `/campus-${randomBytes(18).toString('hex')}.pac`;
-  const scriptNow = () => createPacScript(origins(), endpoint, typeof fallback === 'function' ? fallback() : fallback, {
-    ...options, managementPort: options.managementPort(),
-  });
+  const scriptNow = () => createPacScript(origins(), endpoint, typeof fallback === 'function' ? fallback() : fallback, options);
   scriptNow();
   const sockets = new Set();
   const server = http.createServer((req, res) => {
@@ -114,6 +112,11 @@ export function createManagedGateway({ dataDir, session, allowedOrigins = DEFAUL
   const authorizeDynamic = origin => dynamicOrigins.has(origin);
   const effectiveOrigins = () => {
     const all = new Set(origins);
+    for (const host of customHosts()) {
+      if (all.size >= 256) break;
+      all.add(`https://${host}`);
+      if (all.size < 256) all.add(`http://${host}`);
+    }
     let current;
     try { current = session.allowedOrigins?.(); } catch { return [...all]; }
     if (current && typeof current.then === 'function') void Promise.resolve(current).catch(() => {});
@@ -126,7 +129,7 @@ export function createManagedGateway({ dataDir, session, allowedOrigins = DEFAUL
   const directory = join(resolve(dataDir), 'gateway');
   const certificateDirectory = join(directory, 'certificates');
   const certificatePath = join(certificateDirectory, 'ca.pem');
-  let authority, clientAuthority, platform, proxy, pac, management, token, endpointHints, lastError = null;
+  let authority, clientAuthority, platform, proxy, pac, token, endpointHints, lastError = null;
   let systemProxy;
   const systemPacs = new Map();
   const systemRoutes = new Map();
@@ -135,7 +138,16 @@ export function createManagedGateway({ dataDir, session, allowedOrigins = DEFAUL
   let closed = false;
   let proxyMonitor, monitorBusy = false, nextProxyCheck = 0;
   const bypassHosts = () => endpointHints?.bypassHosts ?? [];
-  const managementPort = () => management?.port;
+  const customHosts = () => endpointHints?.customHosts ?? [];
+  const customOriginsSet = () => {
+    const set = new Set();
+    for (const host of customHosts()) {
+      set.add(`https://${host}`);
+      set.add(`http://${host}`);
+    }
+    return set;
+  };
+  const currentBannerMode = () => normalizeBannerMode(endpointHints?.bannerMode);
   const isBypassed = host => bypassHosts().includes(host);
 
   function stopProxyMonitor() {
@@ -208,28 +220,86 @@ export function createManagedGateway({ dataDir, session, allowedOrigins = DEFAUL
     endpointHints = updated;
   }
 
-  function getSites() {
-    const hosts = new Set(effectiveOrigins().map(origin => new URL(origin).hostname));
-    return { sites: [...hosts].map(host => ({ host, enabled: !isBypassed(host) })) };
+  async function ensureHintsLoaded() {
+    endpointHints ??= await readEndpointHints(directory);
+    session.syncCustomHosts?.(customHosts());
+    return endpointHints;
   }
 
-  function changeSite(host, enabled, stillOpen) {
-    const run = queue.then(async () => {
-      if (closed || !management || !stillOpen()) fail('GATEWAY_NOT_RUNNING', 503);
-      if (!getSites().sites.some(site => site.host === host)) fail('GATEWAY_TARGET_REJECTED');
-      if (isBypassed(host) === !enabled) return;
-      const next = new Set(bypassHosts());
-      if (enabled) next.delete(host);
-      else next.add(host);
-      const updated = { ...endpointHints, bypassHosts: [...next].sort() };
-      await writeEndpointHints(directory, updated);
-      endpointHints = updated;
-      if (enabled) session.prepareBrowserSite?.(host);
-      proxy?.disconnectSite(host);
-      systemProxy?.disconnectSite(host);
+  async function saveHints(updated) {
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    await writeEndpointHints(directory, updated);
+    endpointHints = updated;
+    session.syncCustomHosts?.(customHosts());
+  }
+
+  function getSites() {
+    const customSet = new Set(customHosts());
+    const hosts = new Set(effectiveOrigins().map(origin => new URL(origin).hostname));
+    return {
+      sites: [...hosts].map(host => ({ host, enabled: !isBypassed(host), custom: customSet.has(host) })),
+      bannerMode: currentBannerMode(),
+    };
+  }
+
+  async function changeSite(host, enabled) {
+    await ensureHintsLoaded();
+    if (!getSites().sites.some(site => site.host === host)) fail('GATEWAY_TARGET_REJECTED');
+    if (isBypassed(host) === !enabled) return;
+    const next = new Set(bypassHosts());
+    if (enabled) next.delete(host);
+    else next.add(host);
+    await saveHints({ ...endpointHints, bypassHosts: [...next].sort() });
+    if (enabled) session.prepareBrowserSite?.(host);
+    proxy?.disconnectSite(host);
+    systemProxy?.disconnectSite(host);
+  }
+
+  async function addCustomSite(input) {
+    await ensureHintsLoaded();
+    const host = normalizeCustomSiteHost(input);
+    const builtinHosts = new Set(origins.map(o => new URL(o).hostname));
+    const currentCustom = new Set(customHosts());
+    if (!builtinHosts.has(host) && !currentCustom.has(host)) {
+      if (currentCustom.size >= 128) fail('GATEWAY_CUSTOM_SITES_LIMIT', 400);
+      currentCustom.add(host);
+    }
+    const nextBypass = new Set(bypassHosts());
+    nextBypass.delete(host);
+    await saveHints({
+      ...endpointHints,
+      customHosts: [...currentCustom].sort(),
+      bypassHosts: [...nextBypass].sort(),
     });
-    queue = run.catch(() => {});
-    return run;
+    session.prepareBrowserSite?.(host);
+    return getSites();
+  }
+
+  async function removeCustomSite(host) {
+    await ensureHintsLoaded();
+    if (typeof host !== 'string') fail('GATEWAY_SITE_INVALID', 400);
+    const normalized = host.trim().toLowerCase();
+    const currentCustom = new Set(customHosts());
+    if (!currentCustom.has(normalized)) fail('GATEWAY_TARGET_REJECTED', 400);
+    currentCustom.delete(normalized);
+    const nextBypass = new Set(bypassHosts());
+    nextBypass.delete(normalized);
+    await saveHints({
+      ...endpointHints,
+      customHosts: [...currentCustom].sort(),
+      bypassHosts: [...nextBypass].sort(),
+    });
+    authority?.evict?.(normalized);
+    proxy?.disconnectSite(normalized);
+    systemProxy?.disconnectSite(normalized);
+    return getSites();
+  }
+
+  async function setBannerMode(mode) {
+    await ensureHintsLoaded();
+    if (!BANNER_MODES.includes(mode)) fail('GATEWAY_CONTROL_INVALID', 400);
+    await saveHints({ ...endpointHints, bannerMode: mode });
+    return { bannerMode: currentBannerMode() };
   }
 
   async function existingPlatform() {
@@ -247,6 +317,7 @@ export function createManagedGateway({ dataDir, session, allowedOrigins = DEFAUL
   }
 
   async function status() {
+    await ensureHintsLoaded();
     const system = await (await existingPlatform()).status();
     const current = session.status();
     const certificate = authority ? { path: authority.certificatePath, fingerprint: authority.fingerprint, ready: true }
@@ -255,6 +326,7 @@ export function createManagedGateway({ dataDir, session, allowedOrigins = DEFAUL
       try { const parsed = new X509Certificate(await readFile(certificatePath)); Object.assign(certificate, { path: certificatePath, fingerprint: parsed.fingerprint256, ready: true }); }
       catch (error) { if (error.code !== 'ENOENT') fail('GATEWAY_CERTIFICATE_PUBLIC_COPY_INVALID'); }
     }
+    const { sites, bannerMode } = getSites();
     return { running: !!proxy, endpoint: proxy?.address() ?? null, account: current,
       certificate: { ...certificate, trusted: system.trusted ?? system.certificate?.trusted },
       systemProxy: { ...system, enabled: system.proxyEnabled ?? system.enabled ?? false,
@@ -266,14 +338,15 @@ export function createManagedGateway({ dataDir, session, allowedOrigins = DEFAUL
       capabilities: { ...gatewayCapabilities(hostPlatform), trustedMiniPrograms: !!session.clientIdentity && ['darwin','win32'].includes(hostPlatform) },
       clientRenewals: session.clientIdentity?.desktop?.status?.() ?? [],
       allowedOrigins: effectiveOrigins().filter(origin => !isBypassed(new URL(origin).hostname)),
-      managementUrl: management?.url ?? null, pacUrl: pac?.url ?? null, lastError };
+      sites, bannerMode, managementUrl: null, pacUrl: pac?.url ?? null, lastError };
   }
 
   async function setup() {
     token ??= await privateToken(directory);
-    endpointHints ??= await readEndpointHints(directory);
+    await ensureHintsLoaded();
     authority ??= await certificateFactory({ directory: certificateDirectory, allowedHosts: [...new Set(origins.map(origin => new URL(origin).hostname))],
-      authorizeHost: hostname => authorizeDynamic(`https://${hostname}`) });
+      authorizeHost: hostname => authorizeDynamic(`https://${hostname}`),
+      authorizeCustomHost: hostname => customHosts().includes(hostname) });
     platform ??= platformFactory({ directory, certificatePath: authority.certificatePath, fingerprint: authority.fingerprint });
   }
 
@@ -312,8 +385,23 @@ export function createManagedGateway({ dataDir, session, allowedOrigins = DEFAUL
     if (!params || typeof params !== 'object' || Array.isArray(params)) fail('GATEWAY_CONTROL_INVALID');
     const { action, confirm } = params;
     if (action === 'status') return status();
+    if (action === 'sites') { await ensureHintsLoaded(); return getSites(); }
     if (confirm !== true) fail('GATEWAY_CONFIRM_REQUIRED', 403);
-    if (!['setup','start','stop','credentials','trust','untrust','system-enable','system-disable','open-browser'].includes(action)) fail('GATEWAY_ACTION_INVALID');
+    if (!['setup','start','stop','credentials','trust','untrust','system-enable','system-disable','open-browser','set-site','add-site','remove-site','set-banner-mode'].includes(action)) fail('GATEWAY_ACTION_INVALID');
+    if (action === 'set-site') {
+      if (typeof params.host !== 'string' || typeof params.enabled !== 'boolean') fail('GATEWAY_CONTROL_INVALID', 400);
+      await changeSite(params.host, params.enabled);
+      return getSites();
+    }
+    if (action === 'add-site') {
+      return addCustomSite(params.url ?? params.host);
+    }
+    if (action === 'remove-site') {
+      return removeCustomSite(params.host);
+    }
+    if (action === 'set-banner-mode') {
+      return setBannerMode(params.mode);
+    }
     if (action === 'stop') {
       await rememberResume(null);
       await stop({ revoke: params.revoke === true });
@@ -343,18 +431,12 @@ export function createManagedGateway({ dataDir, session, allowedOrigins = DEFAUL
         const state = await platform.status();
         if (state.proxyEnabled || state.recoveryRequired) fail('GATEWAY_PROXY_RECOVERY_REQUIRED');
         await pac?.close(); pac = undefined;
-        const next = createCampusGateway({ allowedOrigins: origins, token, session, tls: (hostname, options) => authority.issue(hostname, options), upgradeInsecureRequests: true,
+        const next = createCampusGateway({ allowedOrigins: origins, extraOrigins: customOriginsSet, bannerMode: currentBannerMode, token, session, tls: (hostname, options) => authority.issue(hostname, options), upgradeInsecureRequests: true,
           isBypassed, connectBypass: createCampusPassthrough(),
           maxUploadBytes: 1024 * 1024 * 1024, maxDownloadBytes: 4 * 1024 * 1024 * 1024, timeoutMs: 180_000 });
         try { const endpoint = await next.listen({port:endpointHints.manual?.proxyPort??0});
-          pac = await servePac(effectiveOrigins, endpoint,undefined,{listener:endpointHints.manual,bypassHosts,managementPort});
-          const controls = { authorizePeer: ['darwin','win32'].includes(hostPlatform) ? peerAuthorizerFactory() : undefined, getSites, changeSite };
-          management ??= await serveManagement({ ...controls, port: endpointHints.managementPort }).catch(error => {
-            if (error.code !== 'EADDRINUSE') throw error;
-            return serveManagement(controls);
-          });
+          pac = await servePac(effectiveOrigins, endpoint,undefined,{listener:endpointHints.manual,bypassHosts});
           endpointHints.manual={proxyPort:endpoint.port,...pac.hint};
-          endpointHints.managementPort=management.port;
           await writeEndpointHints(directory,endpointHints);proxy = next; }
         catch (error) { await next.close();await pac?.close();pac=undefined;throw error; }
       } else if (action === 'trust') await platform.trust({ confirm: true });
@@ -404,7 +486,7 @@ export function createManagedGateway({ dataDir, session, allowedOrigins = DEFAUL
                 const authorizeSocket = peerAuthorizerFactory();
                 if (trustedClients) clientAuthority ??= await certificateFactory({ directory: certificateDirectory,
                   allowedHosts: [CLIENT_IDENTITY_HOST, ...CLIENT_BUSINESS_HOSTS] });
-                gateway = createCampusGateway({ allowedOrigins: origins, session, authorizeSocket,
+                gateway = createCampusGateway({ allowedOrigins: origins, extraOrigins: customOriginsSet, bannerMode: currentBannerMode, session, authorizeSocket,
                   isBypassed, connectBypass: passthrough,
                   ...(trustedClients ? { resolveClient: createTrustedClientResolver(authorizeSocket), clientIdentity: session.clientIdentity,
                     tlsClient: (hostname, options) => clientAuthority.issue(hostname, options) } : {}),
@@ -418,7 +500,7 @@ export function createManagedGateway({ dataDir, session, allowedOrigins = DEFAUL
                 // proxies intact rather than routing the whole browser to 503.
                 await gateway.preflight();
               }
-              const servicePac=await servePac(effectiveOrigins, gateway.address(), () => route.fallback, { campusPassthrough: !!passthrough, trustedClients,listener:hint,bypassHosts,managementPort });
+              const servicePac=await servePac(effectiveOrigins, gateway.address(), () => route.fallback, { campusPassthrough: !!passthrough, trustedClients,listener:hint,bypassHosts });
               systemPacs.set(service.name,servicePac);Object.defineProperty(nextHints,service.name,{value:{proxyPort:gateway.address().port,...servicePac.hint},enumerable:true});
             }
             endpointHints.services=nextHints;await writeEndpointHints(directory,endpointHints);
@@ -517,7 +599,6 @@ export function createManagedGateway({ dataDir, session, allowedOrigins = DEFAUL
         try { await stop({ revoke: true }); }
         finally {
           closed = true; await proxy?.close(); proxy = undefined; await systemProxy?.close(); systemProxy = undefined;
-          await management?.close(); management = undefined;
           await pac?.close(); pac = undefined;
           await Promise.all([...systemPacs.values()].map(item => item.close())); systemPacs.clear();
         }

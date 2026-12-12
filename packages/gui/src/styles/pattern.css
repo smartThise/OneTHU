@@ -247,11 +247,12 @@
 
 .og-tab.is-active .og-tab-badge { background: var(--og-accent-soft); color: var(--og-accent-quiet); }
 
-/* 指示器：left/width 由 JS 显式给定（弃 scaleX——圆角会被横向压扁成方形），
-   位移动画走 left/width 过渡；pill/soft 变体 top 自居中，与 transform 完全解耦 */
+/* 指示器：left/top/width/height 由 JS 显式给定（弃 scaleX——圆角会被横向压扁，
+   且显式 top/height 保证任何单行或折行页签的色块都只严丝合缝落在选中项所在行内） */
 .og-tabs-indicator {
   position: absolute;
   left: 0;
+  top: auto;
   bottom: 0;
   width: 0;
   height: var(--og-geo-xs);
@@ -259,7 +260,9 @@
   background: var(--og-accent);
   transition:
     left var(--og-dur-2) var(--og-ease-standard),
-    width var(--og-dur-2) var(--og-ease-standard);
+    top var(--og-dur-2) var(--og-ease-standard),
+    width var(--og-dur-2) var(--og-ease-standard),
+    height var(--og-dur-2) var(--og-ease-standard);
   pointer-events: none;
 }
 
@@ -355,14 +358,16 @@
   position: absolute;
   top: var(--og-geo-xs);
   left: 0;
-  height: calc(100% - var(--og-geo-xs) * 2);
+  height: var(--og-ctl-h-sm);
   width: 0;
   border-radius: var(--og-radius-md);
   background: var(--og-segment-active);
   box-shadow: var(--og-elev-1);
   transition:
     left var(--og-dur-2) var(--og-ease-standard),
-    width var(--og-dur-2) var(--og-ease-standard);
+    top var(--og-dur-2) var(--og-ease-standard),
+    width var(--og-dur-2) var(--og-ease-standard),
+    height var(--og-dur-2) var(--og-ease-standard);
   pointer-events: none;
 }
 
@@ -430,3 +435,50 @@
 .og-segment-scroll[data-overflow] { display: block; }
 .og-segment-scroll > span { position: absolute; top: 0; bottom: 0; border-radius: inherit; background: var(--og-content-3); cursor: grab; }
 .og-segment-scroll:active > span { cursor: grabbing; background: var(--og-content-1); }
+
+/* ── 段式页签：页面级 tab 的统一外观（与宿主既有胶囊槽同源） ─────────── */
+.og-tabs--block { width: 100%; }
+.og-tabs--segmented {
+  flex-wrap: nowrap;
+  gap: var(--og-geo-xs);
+  padding: var(--og-geo-xs);
+  border: 1px solid var(--og-segment-line);
+  border-radius: var(--og-radius-control);
+  background: var(--og-segment-track);
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  /* 分段轨与下方内容留出一档间距；此前统一 Tabs 后页签紧贴首块内容。 */
+  margin-block-end: var(--og-space-3);
+}
+.og-tabs--segmented::-webkit-scrollbar { display: none; }
+.og-tabs--segmented .og-tab {
+  z-index: 1;
+  flex: 1 0 auto;
+  justify-content: center;
+  min-height: var(--og-ctl-h-sm);
+  height: var(--og-ctl-h-sm);
+  padding: 0 var(--og-space-3);
+  /* 与外轨同心：外圆角 − 内边距 − 描边，避免内胶囊在拐角处露出不规则缝隙。 */
+  border-radius: calc(var(--og-radius-control) - var(--og-geo-xs) - 1px);
+  color: var(--og-content-2);
+  font-size: var(--og-text-label);
+}
+.og-tabs--segmented .og-tab.is-active { color: var(--og-segment-active-ink); }
+.og-tabs--segmented .og-tabs-indicator {
+  top: var(--og-geo-xs);
+  bottom: auto;
+  z-index: 0;
+  height: var(--og-ctl-h-sm);
+  border-radius: calc(var(--og-radius-control) - var(--og-geo-xs) - 1px);
+  background: var(--og-segment-active);
+}
+.og-tabs--segmented .og-tab-badge {
+  background: var(--og-surface-3);
+  color: var(--og-content-2);
+}
+.og-tabs--segmented .og-tab.is-active .og-tab-badge {
+  background: var(--og-accent-soft);
+  color: var(--og-accent);
+}

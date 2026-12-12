@@ -196,28 +196,22 @@ test('the local console toggles a whole site, preserves the original proxy and p
  f.state.trusted=true;
  const started=await f.manager.control({action:'start',confirm:true});
  const enabled=await f.manager.control({action:'system-enable',confirm:true});
- const management=new URL(started.managementUrl), api=new URL('/api/sites',management);
- const patch=(body,origin=management.origin)=>fetch(api,{
-  method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body),
- });
- assert.equal((await fetch(management)).status,200);
- assert.equal((await fetch(api,{headers:{'sec-fetch-site':'cross-site'}})).status,403);
- const navigation=await new Promise((resolve,reject)=>{
-  http.get(management,{headers:{'sec-fetch-site':'cross-site','sec-fetch-mode':'navigate','sec-fetch-dest':'document'}},response=>{
-   response.resume(); resolve(response.statusCode);
-  }).on('error',reject);
- });
- assert.equal(navigation,200);
- assert.equal((await patch({host,enabled:false},'https://outside.test')).status,403);
- assert.equal((await patch({host:'outside.test',enabled:false})).status,400);
- assert.equal((await patch({host:'id.tsinghua.edu.cn',enabled:false})).status,400);
- peerAllowed=false;
- assert.equal((await patch({host,enabled:false})).status,403);
- peerAllowed=true;
- assert.deepEqual((await (await fetch(api)).json()).sites,[{host,enabled:true},{host:'learn.tsinghua.edu.cn',enabled:true}]);
- const result=await patch({host,enabled:false});
- assert.equal(result.status,200);
- assert.equal((await result.json()).sites[0].enabled,false);
+ assert.equal(started.managementUrl,null,'browser management console must be removed');
+ assert.equal(started.bannerMode,'first');
+ await assert.rejects(f.manager.control({action:'set-site',host,enabled:false}),{code:'GATEWAY_CONFIRM_REQUIRED'});
+ await assert.rejects(f.manager.control({action:'set-site',confirm:true,host:'outside.test',enabled:false}),{code:'GATEWAY_TARGET_REJECTED'});
+ await assert.rejects(f.manager.control({action:'set-site',confirm:true,host:'id.tsinghua.edu.cn',enabled:false}),{code:'GATEWAY_TARGET_REJECTED'});
+ await assert.rejects(f.manager.control({action:'add-site',confirm:true,url:'https://id.tsinghua.edu.cn/login'}),{code:'GATEWAY_IDENTITY_HOST_FORBIDDEN'});
+ await assert.rejects(f.manager.control({action:'add-site',confirm:true,url:'http://127.0.0.1:8080'}),{code:'GATEWAY_SITE_INVALID'});
+ assert.deepEqual((await f.manager.control({action:'sites'})).sites,[
+  {host,enabled:true,custom:false},{host:'learn.tsinghua.edu.cn',enabled:true,custom:false},
+ ]);
+ const toggled=await f.manager.control({action:'set-site',confirm:true,host,enabled:false});
+ assert.equal(toggled.sites[0].enabled,false);
+ const added=await f.manager.control({action:'add-site',confirm:true,url:'https://custom.tsinghua.edu.cn/course/1'});
+ assert.ok(added.sites.some(s=>s.host==='custom.tsinghua.edu.cn'&&s.enabled===true&&s.custom===true));
+ const modeChanged=await f.manager.control({action:'set-banner-mode',confirm:true,mode:'always'});
+ assert.equal(modeChanged.bannerMode,'always');
  const systemPac=enabled.systemProxy.pacUrlsByService.Ethernet;
  async function route(pac,scheme,hostname){
   const ctx=vm.createContext({});
@@ -227,9 +221,7 @@ test('the local console toggles a whole site, preserves the original proxy and p
  assert.equal(await route(systemPac,'https',host),'PROXY 127.0.0.1:'+enabled.systemEndpoint.port);
  assert.equal(await route(started.pacUrl,'http',host),'PROXY 127.0.0.1:'+started.endpoint.port);
  assert.equal(await route(systemPac,'https','learn.tsinghua.edu.cn'),'PROXY 127.0.0.1:'+enabled.systemEndpoint.port);
- const sysContext=vm.createContext({});
- vm.runInContext(await(await fetch(systemPac)).text(),sysContext);
- assert.equal(sysContext.FindProxyForURL(management.href,management.hostname),'DIRECT');
+ assert.equal(await route(systemPac,'https','custom.tsinghua.edu.cn'),'PROXY 127.0.0.1:'+enabled.systemEndpoint.port);
  assert.equal(await route(systemPac,'http','127.0.0.1'),'PROXY 127.0.0.1:'+originalPort);
  // A browser with an old PAC can still CONNECT to the old listener. Its new
  // tunnel must be opaque and reach the inherited proxy, with no campus cookies.
@@ -245,20 +237,22 @@ test('the local console toggles a whole site, preserves the original proxy and p
  assert.equal(tunneledHost,host+':443');
  assert.match(tunnel,/^HTTP\/1.1 200 Connection Established\r\n\r\nopaque fixture$/);
  await f.manager.control({action:'stop',confirm:true});
- assert.equal((await fetch(api)).status,200,'the console stays usable while the gateway is stopped');
+ assert.equal((await f.manager.control({action:'sites'})).bannerMode,'always','in-app site config remains readable while stopped');
  const resumed=await f.manager.control({action:'start',confirm:true});
- assert.equal(resumed.managementUrl,started.managementUrl);
+ assert.equal(resumed.managementUrl,null);
  await f.manager.close();
- await assert.rejects(fetch(management));
  const restarted=createManagedGateway({dataDir:f.dir,session:f.session,hostPlatform:'darwin',
   peerAuthorizerFactory:()=>async()=>true,platformFactory:()=>f.platform,
   allowedOrigins:['https://'+host,'http://'+host,'https://learn.tsinghua.edu.cn']});
  try {
   const state=await restarted.control({action:'start',confirm:true});
-  assert.equal(state.managementUrl,started.managementUrl);
-  assert.deepEqual(state.allowedOrigins,['https://learn.tsinghua.edu.cn']);
+  assert.equal(state.managementUrl,null);
+  assert.equal(state.bannerMode,'always');
+  assert.deepEqual(state.allowedOrigins,['https://learn.tsinghua.edu.cn','https://custom.tsinghua.edu.cn','http://custom.tsinghua.edu.cn']);
   assert.equal(await route(state.pacUrl,'https',host),'PROXY 127.0.0.1:'+state.endpoint.port);
-  assert.equal((await patch({host,enabled:true})).status,200);
+  assert.equal((await restarted.control({action:'set-site',confirm:true,host,enabled:true})).sites.find(s=>s.host===host).enabled,true);
+  const removed=await restarted.control({action:'remove-site',confirm:true,host:'custom.tsinghua.edu.cn'});
+  assert.ok(!removed.sites.some(s=>s.host==='custom.tsinghua.edu.cn'));
   assert.equal(await route(state.pacUrl,'https',host),'PROXY 127.0.0.1:'+state.endpoint.port);
  } finally { await restarted.close(); }
 });

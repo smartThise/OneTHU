@@ -25,6 +25,7 @@ export const GET_COOKIE_URL =
     "https://webvpn.tsinghua.edu.cn/wengine-vpn/cookie?method=get&host=info.tsinghua.edu.cn&scheme=https&path=/f/info/gxfw_fg/common/index";
 export const USER_DATA_URL =
     "https://webvpn.tsinghua.edu.cn/https/77726476706e69737468656265737421f9f9479369247b59700f81b9991b2631506205de/b/info/gxfw_fg/common/grjbxx";
+export const INFO_ENTRY_URL = USER_DATA_URL.replace("/b/info/gxfw_fg/common/grjbxx", "/f/info/gxfw_fg/common/index");
 export const ROAMING_URL =
     "https://webvpn.tsinghua.edu.cn/https/77726476706e69737468656265737421f9f9479369247b59700f81b9991b2631506205de/b/yyfw/vyyfwxx/info/portal_fg/common/onlineAppRedirect";
 export const LOGOUT_URL = "https://webvpn.tsinghua.edu.cn/logout";

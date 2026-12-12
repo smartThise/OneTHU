@@ -1,17 +1,9 @@
 /* ════════════════════════════════════════════════════════════════════════════
- * OneGUI · 组件基类（对象模型）
+ * OneGUI · 组件基类与共享工具（对象模型）
  *
- * 所有组件都是同一个基类的实例：**样式由 OneStyle 生成，不由各页面手写 class/CSS**。
- * 一个组件的"类"= 组件名 + 变体轴（variant/size/tone）+ 状态轴（loading/selected/…）。
- * 子类（IconBtn 之于 Btn、DangerBtn 之于 Btn）只改**枚举值**，不改写法 —— 这就是"面向对象"。
- *
- * 统一接口（每个组件都长这样）：
- *   variant?  solid | tonal | outline | ghost | plain        （强调程度）
- *   size?     sm | md | lg                                   （控件尺度，走密度轴）
- *   tone?     default | quiet | brand | error | warning | success | info
- *   scope?    管线里登记的 scope 名（唯一的"特殊要求"入口）
- *   block?    撑满父宽
- *   disabled? / loading?
+ * 所有组件共享同一个基类契约：样式由 OneStyle 生成，DOM 公共属性由 baseDomProps
+ * 统一透传（id / titleAttr→title / aria-label / data-og-scope / data-*），
+ * 杜绝各组件手动拷贝导致属性静默丢失或非法属性泄漏到 DOM。
  * ══════════════════════════════════════════════════════════════════════════ */
 import type { CSSProperties, ReactNode } from "react";
 
@@ -20,7 +12,7 @@ export type OGTone = "default" | "quiet" | "brand" | "error" | "warning" | "succ
 export type OGEmphasis = "solid" | "tonal" | "outline" | "ghost" | "plain";
 export type OGLevel = 0 | 1 | 2 | 3;
 
-/** 所有组件的公共接口 —— 子类只在此之上加自己的枚举（tone/title 由各组件自己声明） */
+/** 所有组件的公共接口 —— 子类只在此之上声明自己的语义槽位与枚举 */
 export interface OneBase {
   /** 控件尺度（走密度轴）：sm | md | lg */
   size?: OGSize;
@@ -43,6 +35,42 @@ export function pickDataAttrs(p: Record<string, unknown>): Record<string, string
     if (k.startsWith("data-") && typeof v === "string") out[k] = v;
   }
   return out;
+}
+
+/** scope 透传：组件生成 <div data-og-scope="x"> 的那个属性 */
+export function scopeProps(scope?: string): { "data-og-scope"?: string } {
+  return scope ? { "data-og-scope": scope } : {};
+}
+
+export interface BaseDomProps {
+  id?: string;
+  title?: string;
+  "aria-label"?: string;
+  "data-og-scope"?: string;
+  [dataAttr: `data-${string}`]: string | undefined;
+}
+
+/**
+ * 统一提取 OneBase 对应的安全 DOM 属性：
+ *   id / titleAttr → title / aria-label / scope → data-og-scope / 全部 data-*
+ * 避免每个组件重复手写或遗漏 id/data-testid，也避免把 titleAttr/size 泄漏到 DOM。
+ */
+export function baseDomProps(
+  p: Pick<OneBase, "id" | "titleAttr" | "scope" | "aria-label"> & Record<string, unknown>,
+  opts?: { omitTitle?: boolean; omitAriaLabel?: boolean; omitScope?: boolean },
+): BaseDomProps {
+  const out: BaseDomProps = pickDataAttrs(p);
+  if (p.id !== undefined) out.id = p.id;
+  if (!opts?.omitTitle && p.titleAttr !== undefined) out.title = p.titleAttr;
+  if (!opts?.omitAriaLabel && p["aria-label"] !== undefined) out["aria-label"] = p["aria-label"];
+  if (!opts?.omitScope && p.scope) out["data-og-scope"] = p.scope;
+  return out;
+}
+
+/** 归一化语义色调：把 neutral/default 统一为 undefined，消除组件间同义词分裂 */
+export function normalizeTone(tone?: string, fallbackDefault?: string): string | undefined {
+  if (!tone || tone === "default" || tone === "neutral" || tone === fallbackDefault) return undefined;
+  return tone;
 }
 
 /** 样式对象：一次 class 生成，不做字符串拼接散布在各处 */
@@ -104,11 +132,6 @@ export function one(name: string): OneStyle {
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
-}
-
-/** scope 透传：组件生成 <div data-og-scope="x"> 的那个属性 */
-export function scopeProps(scope?: string): { "data-og-scope"?: string } {
-  return scope ? { "data-og-scope": scope } : {};
 }
 
 /**

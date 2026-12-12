@@ -1,6 +1,6 @@
 /* OneGUI · 文本：唯一的文字入口（字号/颜色/截断都在这里，页面不许自己写 font-size） */
-import type { ReactNode } from "react";
-import { cx, one, scopeProps, type OneBase } from "./kit.js";
+import { Fragment, type ReactNode } from "react";
+import { baseDomProps, cx, normalizeTone, one, type OneBase } from "./kit.js";
 
 export type TextSlot = "display" | "title" | "subtitle" | "body" | "label" | "micro";
 export type TextTone =
@@ -26,16 +26,16 @@ export interface TextProps extends OneBase {
 const DEFAULT_TAGS: Partial<Record<TextSlot, TextTag>> = { display: "h1", title: "h2", subtitle: "h3" };
 
 export function Text({
-  slot = "body", tone = "default", weight, mono, truncate, clamp, nowrap, as, scope, className, children, ...rest
+  slot = "body", tone = "default", weight, mono, truncate, clamp, nowrap, as, className, children, size: _size, ...base
 }: TextProps): ReactNode {
   const Tag = as ?? DEFAULT_TAGS[slot] ?? "span";
   const cls = one("text")
     .size(slot === "body" ? undefined : slot)
-    .tone(tone === "default" ? undefined : tone)
+    .tone(normalizeTone(tone))
     .toString();
   return (
     <Tag
-      {...scopeProps(scope)}
+      {...baseDomProps(base)}
       className={cx(
         cls,
         weight ? `og-text--w-${weight}` : "",
@@ -45,31 +45,26 @@ export function Text({
         nowrap ? "og-text--nowrap" : "",
         className,
       )}
-      {...rest}
     >
       {children}
     </Tag>
   );
 }
 
-export interface SectionProps {
-  /** Stable document anchor independent of the visible title or locale. */
-  id?: string;
+export interface SectionProps extends Pick<OneBase, "id" | "scope" | "className" | "titleAttr" | "aria-label" | "data-testid"> {
   /** 区块标题（subtitle 档） */
   title: ReactNode;
   /** 标题右侧的弱化说明 */
   hint?: ReactNode;
   /** 右侧动作槽（按钮/切换） */
   aside?: ReactNode;
-  scope?: string;
-  className?: string;
   children?: ReactNode;
 }
 
 /** 页内分区头：一页里所有"小标题 + 右侧动作"都用它，不许各写一套 */
-export function Section({ id, title, hint, aside, scope, className, children }: SectionProps): ReactNode {
+export function Section({ title, hint, aside, className, children, ...base }: SectionProps): ReactNode {
   return (
-    <div id={id} {...scopeProps(scope)} className={cx("og-section", className)}>
+    <div {...baseDomProps(base)} className={cx("og-section", className)}>
       <div className="og-section-titles">
         {typeof title === "string" ? <Text slot="subtitle" as="h3">{title}</Text> : title}
         {hint ? (typeof hint === "string" ? <Text slot="label" tone="faint">{hint}</Text> : hint) : null}
@@ -80,21 +75,19 @@ export function Section({ id, title, hint, aside, scope, className, children }: 
   );
 }
 
-export interface KeyValueProps {
+export interface KeyValueProps extends Pick<OneBase, "id" | "scope" | "className" | "data-testid"> {
   rows: Array<{ k: ReactNode; v: ReactNode }>;
-  scope?: string;
-  className?: string;
 }
 
 /** 键值对表（详情页、诊断卡共用：左弱右强，右侧对齐） */
-export function KeyValue({ rows, scope, className }: KeyValueProps): ReactNode {
+export function KeyValue({ rows, className, ...base }: KeyValueProps): ReactNode {
   return (
-    <div {...scopeProps(scope)} className={cx("og-kv", className)}>
+    <div {...baseDomProps(base)} className={cx("og-kv", className)}>
       {rows.map((row, i) => (
-        <div key={i} style={{ display: "contents" }}>
+        <Fragment key={i}>
           <span className="og-kv-key">{row.k}</span>
           <span className="og-kv-val">{row.v}</span>
-        </div>
+        </Fragment>
       ))}
     </div>
   );

@@ -13,8 +13,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { Switch } from "./Layout.js";
 import { loadNotifySettings, saveNotifySettings } from "../state/notifySettings.js";
 import {
-  cancelNotifications, fetchNotifyStatus, fetchPendingIds, openNotifySettings,
-  scheduleNotifications, sendTestNotification, type NativeNotifyStatus,
+  cancelNotifications, fetchCapsuleStatus, fetchNotifyStatus, fetchPendingIds,
+  openCapsuleSettings, openNotifySettings, scheduleNotifications, sendTestCapsule,
+  sendTestNotification, type NativeCapsuleStatus, type NativeNotifyStatus,
 } from "../state/notifyBridge.js";
 import { fetchWidgetStatus } from "../state/widgetBridge.js";
 import { notifyHint } from "../state/notifyStatus.js";
@@ -58,12 +59,22 @@ export function NotifySettingsSection(): ReactNode {
 
   const [s, setS] = useState<NotifySettings>(() => loadNotifySettings());
   const [status, setStatus] = useState<NativeNotifyStatus | null>(null);
+  const [capsule, setCapsule] = useState<NativeCapsuleStatus | null>(null);
   const [plan, setPlan] = useState<NotifyPlanItem[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<DoctorReport | null>(null);
   /** 插件排下的待投递通知（按插件归组）：用户能看见、能撤 */
   const [pluginNotifs, setPluginNotifs] = useState<Array<{ pluginId: string; ids: string[] }>>([]);
+
+  /** 只查状态（request=false）：首次打开设置页不该弹系统授权框 */
+  const refreshStatus = async (request = false): Promise<void> => {
+    const st = await fetchNotifyStatus(request);
+    setStatus(st);
+    if (st.backend === "android") {
+      setCapsule(await fetchCapsuleStatus());
+    }
+  };
 
   const patch = (p: Partial<NotifySettings>): void => {
     const next = saveNotifySettings(p);
@@ -73,15 +84,13 @@ export function NotifySettingsSection(): ReactNode {
     // 改动即重排：关掉总开关时运行时内部会「撤干净」而不是留着旧排程
     void (async () => {
       const rt = await ensureNotifyRuntime();
-      const r = await rt.syncNow();
+      const r = await rt.syncNow({ clearCapsuleMute: p.liveCapsule === true || p.enabled === true });
       setPlan(rt.plan());
+      if (status?.backend === "android") {
+        setCapsule(await fetchCapsuleStatus());
+      }
       setMsg(r.error ? i18n("components.notifysettingssection.62a0cf48abea", { error: String(r.error) }) : i18n("components.notifysettingssection.20684a2b9005", { scheduled: String(r.scheduled), cancelled: String(r.cancelled) }));
     })();
-  };
-
-  /** 只查状态（request=false）：首次打开设置页不该弹系统授权框 */
-  const refreshStatus = async (request = false): Promise<void> => {
-    setStatus(await fetchNotifyStatus(request));
   };
 
   const refreshPluginNotifs = async (): Promise<void> => {
@@ -95,7 +104,24 @@ export function NotifySettingsSection(): ReactNode {
       const rt = await ensureNotifyRuntime();
       await rt.syncNow();
       setPlan(rt.plan());
+      const st = await fetchNotifyStatus(false);
+      setStatus(st);
+      if (st.backend === "android") {
+        setCapsule(await fetchCapsuleStatus());
+      }
     })().catch(() => undefined);
+
+    const onReturn = () => {
+      if (document.visibilityState === "visible") {
+        void refreshStatus(false);
+      }
+    };
+    window.addEventListener("focus", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
   }, []);
 
   const onTest = async (): Promise<void> => {
@@ -106,6 +132,21 @@ export function NotifySettingsSection(): ReactNode {
       setStatus(st);
       const sent = await sendTestNotification();
       setMsg(sent ? i18n("components.notifysettingssection.711abc74c394") : i18n("components.notifysettingssection.4a6d7abd964b", { value: String(st.granted ? i18n("components.notifysettingssection.44f704a819d7") : i18n("components.notifysettingssection.e8b6b0ba7d86")) }));
+    } catch (e) {
+      setMsg(i18n("components.notifysettingssection.4a6d7abd964b", { value: String(String(e).slice(0, 80)) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onTestCapsule = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      const st = await fetchNotifyStatus(true);
+      setStatus(st);
+      const res = await sendTestCapsule();
+      setMsg(res.detail || (res.ok ? i18n("components.notifysettingssection.711abc74c394") : i18n("notify.capsule.testFail")));
+      setCapsule(await fetchCapsuleStatus());
     } catch (e) {
       setMsg(i18n("components.notifysettingssection.4a6d7abd964b", { value: String(String(e).slice(0, 80)) }));
     } finally {
@@ -195,6 +236,91 @@ export function NotifySettingsSection(): ReactNode {
 
         </div>
       </div>
+
+      {status?.backend === "android" ? (
+      <>
+      <SettingsRow
+        title={i18n("notify.capsule.title")}
+        sub={i18n("notify.capsule.sub")}
+        control={
+          <OGSwitch
+            checked={s.liveCapsule !== false}
+            onChange={(v) => patch({ liveCapsule: v })}
+            aria-label={i18n("notify.capsule.title")}
+          />
+        }
+      />
+
+      {s.liveCapsule !== false ? (
+      <>
+      <SettingsRow
+        title={i18n("notify.capsule.classesTitle")}
+        sub={i18n("notify.capsule.classesSub")}
+        control={
+          <OGSwitch
+            checked={s.liveCapsuleClasses !== false}
+            onChange={(v) => patch({ liveCapsuleClasses: v })}
+            aria-label={i18n("notify.capsule.classesTitle")}
+          />
+        }
+      />
+
+      <SettingsRow
+        title={i18n("notify.capsule.ddlTitle")}
+        sub={i18n("notify.capsule.ddlSub")}
+        control={
+          <OGSwitch
+            checked={s.liveCapsuleDdl !== false}
+            onChange={(v) => patch({ liveCapsuleDdl: v })}
+            aria-label={i18n("notify.capsule.ddlTitle")}
+          />
+        }
+      />
+      </>
+      ) : null}
+
+      <SettingsRow
+        title={i18n("notify.capsule.statusTitle")}
+        sub={
+          capsule === null
+            ? i18n("notify.capsule.checking")
+            : !capsule.granted
+              ? <Text slot="label" tone="error">{i18n("notify.capsule.noNotifyPerm")}</Text>
+              : s.liveCapsule === false
+                ? i18n("notify.capsule.disabled")
+                : capsule.promotedSupported && !capsule.canPostPromoted
+                  ? <Text slot="label" tone="error">{i18n("notify.capsule.promotedNeedPerm")}</Text>
+                  : capsule.promotedSupported && capsule.canPostPromoted
+                    ? (capsule.active && capsule.summary
+                      ? i18n("notify.capsule.promotedReady", { summary: capsule.summary })
+                      : i18n("notify.capsule.promotedReadyIdle"))
+                    : (capsule.active && capsule.summary
+                      ? i18n("notify.capsule.fallbackReady", { summary: capsule.summary })
+                      : i18n("notify.capsule.fallbackIdle"))
+        }
+        control={
+          <>
+            <Btn variant="outline" size="sm" disabled={busy} onClick={() => void onTestCapsule()}>
+              {i18n("notify.capsule.testBtn")}
+            </Btn>
+            {capsule?.promotedSupported && !capsule.canPostPromoted ? (
+              <Btn
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  void openCapsuleSettings().then((okOpen) => {
+                    if (!okOpen) setMsg(i18n("notify.capsule.openSettingsFail"));
+                  });
+                }}
+              >
+                {i18n("notify.capsule.openPromoted")}
+              </Btn>
+            ) : null}
+          </>
+        }
+      />
+      </>
+      ) : null}
       </>
       ) : null}
 
@@ -278,6 +404,9 @@ export function NotifySettingsSection(): ReactNode {
                 const rt = await ensureNotifyRuntime();
                 const r = await rt.syncNow();
                 setPlan(rt.plan());
+                if (status?.backend === "android") {
+                  setCapsule(await fetchCapsuleStatus());
+                }
                 setMsg(r.error ? i18n("components.notifysettingssection.62a0cf48abea", { error: String(r.error) }) : i18n("components.notifysettingssection.ff1625eb34eb", { scheduled: String(r.scheduled), cancelled: String(r.cancelled) }));
               })();
             }}

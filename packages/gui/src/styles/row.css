@@ -15,7 +15,8 @@
 .og-list--gap-2 { gap: var(--og-space-2); }
 .og-list--gap-3 { gap: var(--og-space-3); }
 
-.og-list--divided > .og-row + .og-row {
+.og-list--divided > .og-row + .og-row,
+.og-list--divided > .og-datalist-item + .og-datalist-item {
   border-top: 1px solid var(--og-line-1);
 }
 

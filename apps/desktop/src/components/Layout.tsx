@@ -33,7 +33,7 @@ import {
 import { HarnessMark } from "./HarnessMark.js";
 import { NAV_REGISTRY } from "../state/navigation.js";
 import { DESENSITIZE_BUILD } from "../lib/privacy.js";
-import { IconHome, IconArrowUp, IconChevron, IconCopyTab, IconFolder, IconFolderPlus, IconInfo, IconLearn, IconMore, IconPen, IconPlug, IconRefresh, IconSchedule, IconSettings, IconSidebarRail, IconStar, IconToday, IconXk, IconCard, IconCalendar, FolderIcon, IconExternal, IconThos, IconTrace, IconMail, IconCloud, IconBook, IconGitLab, IconXiaoda } from "./Icons.js";
+import { IconHome, IconArrowUp, IconChevron, IconCopyTab, IconFolder, IconFolderPlus, IconGateway, IconInfo, IconLearn, IconMore, IconPen, IconPlug, IconRefresh, IconSchedule, IconSettings, IconSidebarRail, IconStar, IconToday, IconXk, IconCard, IconCalendar, FolderIcon, IconExternal, IconThos, IconTrace, IconMail, IconCloud, IconBook, IconGitLab, IconXiaoda } from "./Icons.js";
 import { ContextMenuLayer, useContextMenu } from "./ContextMenu.js";
 import {
   clearPageChrome, pageChromeSnapshot, readPageChrome, subscribePageChrome, syncPageChrome,
@@ -77,6 +77,8 @@ import { BottomBar } from "./explorer/BottomBar.js";
 import { TabDrawer } from "./explorer/TabDrawer.js";
 import { OneGoSheet } from "./explorer/OneGoSheet.js";
 import { SettingsOverlay } from "./explorer/SettingsOverlay.js";
+import { MacShellChrome } from "./macos/MacShellChrome.js";
+import { useLiquidCompactActive, useMacShellActive } from "../state/macShell.js";
 import "../styles/explorer.css";
 import "../styles/explorer-ui.css";
 import "../styles/explorer-home.css";
@@ -118,6 +120,8 @@ export const NAV: Array<{ page: Page; label: string; icon: (p: object) => ReactN
   { page: "zhjwxk", get label() { return i18n("components.layout.fd17d86dd268"); }, icon: IconXk },
   { page: "thos", get label() { return i18n("components.layout.1760b98532ec"); }, icon: IconThos },
   { page: "otherinfo", get label() { return i18n("components.layout.4ebe692f5dbb"); }, icon: IconExternal },
+  /* 校园网关（完整模式高级功能一级页）：排在末尾保持前八颗默认球序不变，并通过 homeSpheres.AUTO_DOCK 补停靠进一级功能区。 */
+  { page: "gateway", get label() { return i18n("gateway.navLabel"); }, icon: IconGateway },
 ];
 
 /** 插件动态 tab（useSyncExternalStore 订阅；PageHead 的 navLabel 消歧也用它） */
@@ -413,6 +417,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const simple = useIsSimpleLike(); /* 极简与实用共用简洁壳 */
   useEffect(() => { document.documentElement.dataset.experience = mode; return () => { delete document.documentElement.dataset.experience; }; }, [mode]);
   const explorer = useExplorerState();
+  const macShell = useMacShellActive();
+  const liquidCompact = useLiquidCompactActive();
   const activePageTab = explorer.tabs.find((t) => t.id === explorer.activeId);
   const simpleRoute = useSimpleRoute();
   const scheduleActive = (simple ? simpleRoute.page : activePageTab?.page) === "schedule";
@@ -423,21 +429,21 @@ export function Shell({ children }: { children: ReactNode }) {
       ? " is-onepage-canvas"
       : "";
   return (
-    <div className={"shell explorer-shell" + (simple ? " is-simple" : "")}>
+    <div className={"shell explorer-shell" + (simple ? " is-simple" : "") + (macShell ? " is-mac-tahoe" : "") + (liquidCompact ? " is-liquid-compact" : "")}>
       {/* 全屏档壁纸（最底层；栏体玻璃透出它）+ 亮度档供栏体文字分支 */}
       <ShellWallpaperLayer />
       {!simple && <FriendInboxMonitor />}
       {/* 长按/右键菜单 Provider + 菜单宿主（PR 55 白板语义并入 explorer shell）：
           Provider 不产生 DOM，布局不变；TopBar 的「···」与页面 useContextMenu 都依赖它 */}
       <ContextMenuLayer>
-      {simple ? <SimpleHeader/> : <><TopBar /><TabRail /></>}
+      {macShell || liquidCompact ? <MacShellChrome /> : simple ? <SimpleHeader/> : <><TopBar /><TabRail /></>}
       <main
         className={"content explorer-content" + (simple ? "" : contentCanvasClass)}
         data-active-page={simple ? simpleRoute.page : (activePageTab?.page ?? "homepage")}
       >{children}</main>
       </ContextMenuLayer>
-      <BottomBar />
-      {!simple && <OneGoBar />}
+      {!macShell && <BottomBar />}
+      {!macShell && !liquidCompact && !simple && <OneGoBar />}
       <OneShot scheduleMode={scheduleActive} />
       {!simple && <><VaultSheetHost />
       {/* 标签页抽屉与 OneGO 抽屉（portal 自管理开合，挂一次即可） */}
@@ -522,8 +528,14 @@ export function HardRefreshButton() {
     const vw = fabViewportWidth();
     const vh = window.innerHeight;
     const margin = 14;
+    const macTahoe =
+      (document.documentElement.dataset.macShell === "tahoe" ||
+        document.documentElement.dataset.winShell === "liquid") &&
+      !document.documentElement.classList.contains("is-phone");
     const obstacles = Array.from(document.querySelectorAll<HTMLElement>(FAB_OBSTACLES))
       .filter((el) => el !== btn && !el.contains(btn) && !btn?.contains(el))
+      // macOS 下暂存箱主动跟随刷新钮并排/正上方停靠，刷新钮不再把暂存箱当障碍物避免互相追赶漂进卡片区
+      .filter((el) => !(macTahoe && el.classList.contains("vault-anchor")))
       .map((el) => el.getBoundingClientRect())
       .filter((r) => r.width > 1 && r.height > 1 && r.bottom > vh * 0.5 && r.right > vw * 0.4);
     let right = margin;
@@ -903,16 +915,148 @@ export function Card({
 }) {
   const uiLocale = useUiLocale();
 
-  // 旧约定：className 里带 "list" 表示"内容自己贴边"（行自带内边距）→ 贴边卡
-  const flush = /(^|\s)(list|stat-click|course-card)(\s|$)/.test(className);
+  // 旧约定：className 里带 "list" 表示"内容自己贴边"（行自带内边距）→ 贴边卡；
+  // 旧调用点传的 style.padding 语义是卡内边距，不能套在外层 div 上把整张卡往里缩一圈
+  // （会导致上下卡片左右边界参差不齐 + 双重内边距），统一映射到 OGCard 的 pad/flush 档位。
+  let pad: "none" | "sm" | "md" | "lg" = "md";
+  let padZero = false;
+  let clipOverflow = false;
+  let outerStyle: CSSProperties | undefined;
+  if (style) {
+    const {
+      padding,
+      paddingTop,
+      paddingRight,
+      paddingBottom,
+      paddingLeft,
+      paddingInline,
+      paddingBlock,
+      overflow,
+      ...restStyle
+    } = style;
+    const rawPad = padding ?? paddingBlock ?? paddingTop ?? paddingInline ?? paddingLeft;
+    if (rawPad === 0 || rawPad === "0" || rawPad === "0px") {
+      pad = "none";
+      padZero = true;
+    } else if (rawPad !== undefined) {
+      const n = typeof rawPad === "number" ? rawPad : Number.parseFloat(String(rawPad));
+      if (Number.isFinite(n)) {
+        if (n <= 0) {
+          pad = "none";
+          padZero = true;
+        } else if (n <= 13) {
+          pad = "sm";
+        } else if (n >= 20) {
+          pad = "lg";
+        } else {
+          pad = "md";
+        }
+      }
+    }
+    const nextOuter: CSSProperties = { ...restStyle };
+    if (overflow === "hidden") {
+      clipOverflow = true;
+    } else if (overflow !== undefined) {
+      nextOuter.overflow = overflow;
+    }
+    if (Object.keys(nextOuter).length > 0) {
+      outerStyle = nextOuter;
+    }
+  }
+  const flush = padZero || /(^|\s)(list|stat-click|course-card)(\s|$)/.test(className);
   const rest = className.replace(/(^|\s)list(\s|$)/g, " ").trim();
   const card = (
-    <OGCard flush={flush} className={rest || undefined}>
+    <OGCard flush={flush || (clipOverflow && padZero)} pad={pad} className={rest || undefined}>
       {children}
     </OGCard>
   );
-  // 旧调用点有的用 style 传宽度等几何：包一层（不把 style 泄漏进库组件）
-  return style ? <div style={style}>{card}</div> : card;
+  // 外层仅保留 margin/尺寸/滚动等外层几何（绝不包 padding）
+  return outerStyle ? <div style={outerStyle}>{card}</div> : card;
+}
+
+
+/**
+ * 固定视口列表：卡片高度 = 当前页面从卡片顶部到内容区底部的可用高度。
+ * 用实测而不是每页抄一组 `100dvh - Npx`：页头、筛选行、banner、标签栏高度
+ * 变化时列表仍恰好铺满一屏，页面本身不滚。滚动发生在卡片内部，
+ * 长列表不会生成超大合成层，玻璃模糊/圆角/字色在首帧就是最终状态。
+ */
+export function ListWindow({
+  children,
+  className = "",
+  reserve = 0,
+  fill = false,
+}: {
+  children: ReactNode;
+  className?: string;
+  /** 列表下方仍需可见的兄弟内容（如待办页脚注）预留高度 */
+  reserve?: number;
+  /** 由父级 flex/grid 给出确定高度时启用：不再按视口测量，卡片撑满父级并在内部滚动。 */
+  fill?: boolean;
+}) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [height, setHeight] = useState<number>();
+
+  useLayoutEffect(() => {
+    if (fill) return;
+    const host = hostRef.current;
+    if (!host) return;
+    const update = (): void => {
+      // 页头入场是 header 自己的 transform，不影响列表宿主的布局位置；不要为了测量
+      // 去改写 header.style.animation——恢复 animation 会让标题入场从头重播。
+      const rect = host.getBoundingClientRect();
+      // 页面可能带着上一次滚动位置挂载（课程卡在页面下方 → 详情页首帧不在顶部）。
+      // 直接用 viewport top 会把「已经滚掉的距离」当成可用高度，列表于是撑到内容全高。
+      // 这里把位置换算成滚动容器内的文档偏移，滚动多少都不影响测量。
+      let scroller: HTMLElement | null = null;
+      for (let p = host.parentElement; p && p !== document.body; p = p.parentElement) {
+        const oy = getComputedStyle(p).overflowY;
+        if ((oy === "auto" || oy === "scroll") && p.clientHeight < p.scrollHeight) { scroller = p; break; }
+      }
+      const scRect = scroller?.getBoundingClientRect();
+      const scrollTop = scroller?.scrollTop ?? (window.scrollY || document.documentElement.scrollTop || 0);
+      const top = rect.top - (scRect?.top ?? 0) + scrollTop;
+      const viewportH = scroller?.clientHeight ?? window.innerHeight;
+      const content = host.closest<HTMLElement>(".explorer-content");
+      const pad = content ? Number.parseFloat(getComputedStyle(content).paddingBottom) || 0 : 0;
+      // 底栏是浮在内容之上的固定层：不能只减 content padding，否则列表最后几行
+      // 会压在「学习/预约/生活/信息/课表」快捷按钮下面。取实际底栏高度。
+      // 底部快捷按钮是 .oneshot（.ex-bbar 是顶部工作台栏，不能拿来算底部）。
+      const bottomLayers = [".oneshot", ".ex-bbar"]
+        .map((sel) => document.querySelector<HTMLElement>(sel)?.getBoundingClientRect())
+        .filter((r): r is DOMRect => r !== undefined && r.height > 0 && r.bottom > window.innerHeight * 0.5);
+      const barInset = bottomLayers.reduce((max, r) => Math.max(max, window.innerHeight - r.top), 0);
+      const safe = Math.max(pad, barInset + 12);
+      // 卡片 1px 边框 + 宿主滚动条余量；至少留 120px，极端小窗仍可用。
+      const next = Math.max(120, Math.round(viewportH - top - safe - reserve - 4));
+      setHeight((prev) => (prev === next ? prev : next));
+    };
+    update();
+    const raf = requestAnimationFrame(update);
+    // 字体/异步页头/筛选条落定后再量两次；首次挂载若在布局完成前测，会留下过高的列表。
+    const timers = [120, 360].map((ms) => window.setTimeout(update, ms));
+    const ro = new ResizeObserver(update);
+    ro.observe(host);
+    if (host.parentElement) ro.observe(host.parentElement);
+    void document.fonts?.ready.then(update).catch(() => undefined);
+    window.addEventListener("resize", update);
+    return () => {
+      cancelAnimationFrame(raf);
+      timers.forEach((timer) => window.clearTimeout(timer));
+      ro.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [reserve, fill]);
+
+  return (
+    <div ref={hostRef} className={`list-window-host ${fill ? "is-fill" : ""} ${className}`.trim()}>
+      <Card className="list list-window">
+        <div className="list-window-scroll" data-tx="keep" style={!fill && height ? { height } : undefined}>
+          {children}
+        </div>
+      </Card>
+    </div>
+  );
 }
 
 /* 空状态：text 必填，icon/hint/action 可选（B5b）。
@@ -935,13 +1079,21 @@ export function Empty({
 
 export function ErrorNote({ text, onRetry }: { text: string; onRetry?: () => void }) {
   const uiLocale = useUiLocale();
+  void uiLocale;
 
   return (
     <OGBanner
       tone="error"
       title={<ErrorLine text={text} />}
-      action={onRetry ? <OGBtn variant="ghost" tone="error" size="sm" onClick={onRetry}>{i18n("components.layout.b8784c8dd563")}</OGBtn> : null}
-    />
+      action={
+        <div className="error-note-actions">
+          {onRetry ? <OGBtn variant="ghost" tone="error" size="sm" onClick={onRetry}>{i18n("components.layout.b8784c8dd563")}</OGBtn> : null}
+          <OGBtn variant="outline" tone="error" size="sm" onClick={() => window.location.reload()}>{i18n("components.layout.forceRefreshBtn")}</OGBtn>
+        </div>
+      }
+    >
+      <span className="error-note-hint">{i18n("components.layout.forceRefreshHint")}</span>
+    </OGBanner>
   );
 }
 
@@ -959,14 +1111,16 @@ export function Switch({
   on,
   onChange,
   label,
+  disabled = false,
 }: {
   on: boolean;
   onChange: (v: boolean) => void;
   label: string;
+  disabled?: boolean;
 }) {
   const uiLocale = useUiLocale();
 
-  return <OGSwitch checked={on} onChange={() => onChange(!on)} aria-label={label} />;
+  return <OGSwitch checked={on} onChange={() => onChange(!on)} disabled={disabled} aria-label={label} />;
 }
 
 /* 保留未用引用防 tree-shake 误报：这些图标被 NAV 数据表引用 */

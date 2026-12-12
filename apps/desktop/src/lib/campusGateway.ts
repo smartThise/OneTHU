@@ -1,20 +1,55 @@
 import { adoptSharedSession, ensureSharedRuntime, exportNativeSessionCookies, getSharedRuntimeStatus, sharedAccountGuard } from "./sharedRuntime.js";
 import { prepareCampusGatewayStart, type GatewayAccountFence } from "./campusGatewayStart.js";
 
-export type CampusGatewayAction = "status" | "start" | "stop" | "setup" | "credentials" | "trust" | "untrust" | "system-enable" | "system-disable" | "open-browser" | "client-prepare";
+export type CampusGatewayBannerMode = "first" | "always" | "off";
+
+export type CampusGatewayAction =
+  | "status"
+  | "sites"
+  | "set-site"
+  | "add-site"
+  | "remove-site"
+  | "set-banner-mode"
+  | "start"
+  | "stop"
+  | "setup"
+  | "credentials"
+  | "trust"
+  | "untrust"
+  | "system-enable"
+  | "system-disable"
+  | "open-browser"
+  | "client-prepare";
+
+export interface CampusGatewaySite {
+  host: string;
+  enabled: boolean;
+  custom?: boolean;
+}
+
+export interface CampusGatewaySitesReply {
+  sites: CampusGatewaySite[];
+  bannerMode?: CampusGatewayBannerMode;
+}
+
+export interface CampusGatewayBannerModeReply {
+  bannerMode: CampusGatewayBannerMode;
+}
 
 export interface CampusGatewayStatus {
   running: boolean;
   endpoint?: { host: string; port: number } | null;
   systemEndpoint?: { host: string; port: number } | null;
+  systemTraffic?: { requests?: number; hosts?: Record<string, number> } | null;
   account?: { account?: string | null; state?: string; authenticated?: boolean; epoch?: number } | null;
   certificate?: { path?: string; fingerprint?: string; ready?: boolean; trusted?: boolean } | null;
   systemProxy?: { enabled?: boolean; supported?: boolean; recoveryRequired?: boolean; coexistence?: boolean; activeServices?: string[] } | null;
   allowedOrigins?: string[];
-  managementUrl?: string | null;
+  sites?: CampusGatewaySite[];
+  bannerMode?: CampusGatewayBannerMode;
   pacUrl?: string | null;
   lastError?: unknown;
-  capabilities?: {trustedMiniPrograms?:boolean};
+  capabilities?: { trustedMiniPrograms?: boolean };
 }
 
 export interface CampusGatewayCredentials {
@@ -24,7 +59,10 @@ export interface CampusGatewayCredentials {
 
 /** Desktop-private control plane. Credentials are requested only by an explicit
  * reveal action and must never enter shared state, storage or console output. */
-export async function campusGatewayRequest<T>(action: CampusGatewayAction): Promise<T> {
+export async function campusGatewayRequest<T>(
+  action: CampusGatewayAction,
+  extra?: Record<string, unknown>,
+): Promise<T> {
   await ensureSharedRuntime();
   const { invoke } = await import("@tauri-apps/api/core");
   let fence: GatewayAccountFence | undefined;
@@ -38,7 +76,11 @@ export async function campusGatewayRequest<T>(action: CampusGatewayAction): Prom
       adopt: adoptSharedSession,
     });
   }
+  const readOnly = action === "status" || action === "sites";
   // SDK checks this fence inside its exclusive control queue; a frontend read
   // alone cannot protect an account switch between preparation and dispatch.
-  return invoke<T>("cli_daemon_request", { method: "gateway.control", params: { action, ...(action !== "status" ? { confirm: true } : {}), ...fence } });
+  return invoke<T>("cli_daemon_request", {
+    method: "gateway.control",
+    params: { action, ...(readOnly ? {} : { confirm: true }), ...fence, ...extra },
+  });
 }

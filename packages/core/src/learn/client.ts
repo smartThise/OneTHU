@@ -551,13 +551,16 @@ export class LearnClient {
    *  CAS 入口，demo 路径一同源）静默重登——id 会话活则整条 SSO 由重定向链
    *  自动走完（原生通道跟随），无需账密重 POST。 */
   async resume(): Promise<boolean> {
+    if (this.#reloginInflight) return this.#reloginInflight;
+    const generation = this.#sessionGeneration;
     const csrf = await this.#fetchCsrf();
+    if (generation !== this.#sessionGeneration) return this.#reloginInflight ?? Boolean(this.#csrf);
     if (csrf) {
       this.#csrf = csrf;
       return true;
     }
     this.#csrf = null;
-    return this.silentRelogin();
+    return this.#recoverSession();
   }
 
   /** 账密供应（clients.ts 注入，本模块不持密码） */
@@ -580,7 +583,7 @@ export class LearnClient {
     if (this.reloginHook) {
       try {
         const hooked = await this.reloginHook();
-        const csrf0 = hooked ? await this.#fetchCsrf() : null;
+        const csrf0 = typeof hooked === "string" ? hooked : hooked ? await this.#fetchCsrf() : null;
         this.#http.debug?.(`LEARN-SILENT 路径零 hook=${hooked ? "ok" : "fail"} 凭据=${csrf0 ? "ok" : "无"}`);
         if (csrf0) {
           this.#csrf = csrf0;
@@ -657,9 +660,9 @@ export class LearnClient {
   /** 诊断现场：最近一次取登录凭据的结果（只记种类与长度，不记凭据值本身） */
   lastCsrfDebug = "";
 
-  /** 宿主侧会话重建钩子（桌面端注入：lib 探活 + id-漫游建学习会话）。
-   *  本模块不依赖桌面端实现，但在这条管线下学习会话正是靠它建起来的。 */
-  reloginHook: (() => Promise<boolean>) | null = null;
+  /** A host may return the CSRF it verified on the course page. A boolean
+   * result preserves the contract of hosts that leave verification here. */
+  reloginHook: (() => Promise<boolean | string>) | null = null;
 
   /** 诊断现场：最近一次 getCourseGroups 的解析情况（返回空数组时用于定位） */
   lastGroupsDebug = "";
@@ -811,7 +814,8 @@ export class LearnClient {
       throw new LearnResponseError(classifyLearnPage(body));
     }
     if (parsed === null || typeof parsed !== "object") throw new LearnResponseError("invalid-json-shape");
-    const envelope = parsed as { result?: unknown; success?: unknown };
+    const envelope = parsed as { result?: unknown; success?: unknown; status?: unknown; code?: unknown };
+    if (envelope.status === 401 || envelope.code === 401) throw new SessionExpiredError();
     if (envelope.success === false || (typeof envelope.result === "string" && /^(?:error|failure|failed)$/i.test(envelope.result))) {
       throw new LearnResponseError("rejected-json");
     }

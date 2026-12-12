@@ -109,18 +109,24 @@ object NotifyCenter {
         Triple(CH_BALANCE, "校园卡余额", "校园卡余额低于预警线时提醒"),
     )
 
-    /** 幂等创建三个渠道（重复调用安全）；App 启动与排程前各调一次。 */
+    /** 幂等创建渠道（重复调用安全）；App 启动与排程前各调一次。 */
     fun ensureChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return
         for ((id, name, desc) in CHANNELS) {
             if (mgr.getNotificationChannel(id) != null) continue
-            val ch = NotificationChannel(id, name, NotificationManager.IMPORTANCE_DEFAULT).apply {
+            val importance = if (id == CH_COURSE || id == CH_DDL) {
+                NotificationManager.IMPORTANCE_HIGH
+            } else {
+                NotificationManager.IMPORTANCE_DEFAULT
+            }
+            val ch = NotificationChannel(id, name, importance).apply {
                 description = desc
                 enableVibration(true)
             }
             mgr.createNotificationChannel(ch)
         }
+        OnethuLiveCapsule.ensureChannel(ctx)
     }
 
     fun channelOf(raw: String): String = when (raw) {
@@ -149,13 +155,37 @@ object NotifyCenter {
         }
     }
 
-    /** 弹一条通知；点击后落点交给 LaunchTarget（复用启动广播）。 */
+    /** 弹一条通知；点击后落点交给 LaunchTarget（复用启动广播）。
+     *  若设备支持 Android 16 实况胶囊或用户开启常驻胶囊，同步以系统灵动胶囊实时弹出提醒，
+     *  并让常规通知栏静默留档，避免双响同时保证 45 秒胶囊回落后不丢历史记录。 */
     fun post(ctx: Context, id: String, item: JSONObject): Boolean {
         ensureChannels(ctx)
         val title = item.optString("title").ifEmpty { "OneTHU" }
         val body = item.optString("body")
         val target = item.optString("target")
-        val channel = channelOf(item.optString("channel"))
+        val rawChannel = item.optString("channel")
+        val channel = channelOf(rawChannel)
+
+        val poppedCapsule = if (!id.startsWith("test-")) {
+            val shortChip = when {
+                rawChannel == "ddl" -> "作业DDL"
+                rawChannel == "briefing" -> "今日早报"
+                rawChannel == "balance" -> "卡余额"
+                id.startsWith("exam:") -> "即将考试"
+                id.startsWith("event:") -> "日程提醒"
+                else -> "即将上课"
+            }
+            OnethuLiveCapsule.popAlert(
+                ctx = ctx,
+                title = title,
+                body = body,
+                channel = rawChannel,
+                target = target,
+                shortChip = shortChip,
+            )
+        } else {
+            false
+        }
 
         val clickIntent = Intent(ctx, OnethuLaunchReceiver::class.java)
             .putExtra(OnethuLaunchReceiver.EXTRA_TARGET, target)
@@ -169,13 +199,16 @@ object NotifyCenter {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
             .setContentIntent(pending)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(if (rawChannel == "course" || rawChannel == "ddl") NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+        if (poppedCapsule) {
+            builder.setSilent(true)
+        }
 
         return try {
             NotificationManagerCompat.from(ctx).notify(notifId(id), builder.build())
             true
         } catch (e: SecurityException) {
-            false   // POST_NOTIFICATIONS 未授予：静默失败（前端据 notifyPermission 状态提示）
+            poppedCapsule   // POST_NOTIFICATIONS 未授予：静默失败（前端据 notifyPermission 状态提示）
         }
     }
 }
@@ -265,6 +298,7 @@ class OnethuBootReceiver : BroadcastReceiver() {
         val a = intent.action ?: return
         if (a == Intent.ACTION_BOOT_COMPLETED || a == Intent.ACTION_MY_PACKAGE_REPLACED) {
             OnethuNotifyReceiver.rescheduleAll(context)
+            OnethuLiveCapsule.refreshAndSchedule(context, allowPop = false)
             OnethuBaseWidget.refreshAll(context)
         }
     }

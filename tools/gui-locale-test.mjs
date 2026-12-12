@@ -83,8 +83,18 @@ for (const text of ["用户原文", "用户指定占位", "用户路径", "用�
 
 const referenced = new Set();
 const leftovers = [];
-for (const file of readdirSync("packages/gui/src/components").filter(file => /\.tsx?$/.test(file))) {
-  const path = "packages/gui/src/components/" + file;
+function collectComponentFiles(dir) {
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith("._")) continue;
+    const full = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) out.push(...collectComponentFiles(full));
+    else if (/\.tsx?$/.test(entry.name)) out.push(full);
+  }
+  return out;
+}
+for (const path of collectComponentFiles("packages/gui/src/components")) {
+  const file = path.slice("packages/gui/src/components/".length);
   const source = readFileSync(path, "utf8");
   const ast = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, file.endsWith("tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   function walk(node) {

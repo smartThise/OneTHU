@@ -72,7 +72,7 @@ export interface SpheresDoc {
  * 表现为「坞上有时看得到、一刷新/一改透明度就没了」。现在 NAV 侧补了球，这里也把
  * xiaoda 登记进 AUTO_DOCK，修好同一件事的两半。
  */
-const AUTO_DOCK: readonly string[] = ["xiaoda", "contacts"];
+const AUTO_DOCK: readonly string[] = ["xiaoda", "contacts", "gateway"];
 
 const KEY = "onethu.home.spheres.v3";
 /** 上一代键名：老文档 → 现行键名的一次性迁移（现行键名不变，补停靠靠 doc.added 判定） */
@@ -88,10 +88,12 @@ function knownSphereIds(): Set<string> {
 
 function defaultDoc(): SpheresDoc {
   const first = NAV.slice(0, 8).map((n) => n.page as string);
-  /* 清小搭是一级功能，新装即长在坞上（已在头八个里就不重复加） */
+  const known = knownSphereIds();
+  /* 完整模式新上线的一级功能按已知白名单自动补停靠到坞尾（兼容只含部分页表的护栏替身）。 */
+  const autoDocked = AUTO_DOCK.filter((id) => id === "xiaoda" || id === "contacts" || known.has(id));
   return {
     v: 1,
-    docked: Array.from(new Set([...first, "xiaoda", "contacts"])),
+    docked: Array.from(new Set([...first, ...autoDocked])),
     added: [...AUTO_DOCK],
     timeOpacity: 1,
     dockOpacity: 1,

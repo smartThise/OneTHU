@@ -1,5 +1,5 @@
 /** Shared standalone runtime: Node transport + existing OneTHU authentication. */
-import { CampusSession, HttpClient, LearnClient, InfoClient, makeFingerprint, webvpnWrap } from '@onethu/core';
+import { CampusSession, HttpClient, LearnClient, InfoClient, infoUrls, makeFingerprint, webvpnWrap } from '@onethu/core';
 import { InfoHelper, clearOutstandingLogin, roam } from '@onethu/info-lib';
 import { setPlatformFetch, setPlatformClearCookies, uFetch } from '@onethu/info-lib/network';
 import { createNodeTransport } from './transport.js';
@@ -12,7 +12,7 @@ import type { TwoFactorType } from '../auth/flow.js';
 import { probeUniversityIdentity } from './identityProbe.js';
 import { campusDirectFetch } from './campusDirect.js';
 import { mergeSelectionCookies, mergeUniversityCookies } from '@onethu/core';
-import { GITLAB_ORIGIN } from '@onethu/gateway/routes';
+import { ASSESSMENT_HOME, ASSESSMENT_ORIGIN, GITLAB_ORIGIN } from '@onethu/gateway/routes';
 import { isXkSessionError } from '../../../core/src/zhjwxk/html-language.js';
 let activeRuntime = false;
 export interface NodeSessionOptions {
@@ -108,10 +108,34 @@ export async function createNodeSession(options:NodeSessionOptions) {
       await persist();check();
       return;
     }
-    if(!['https://cab.lib.tsinghua.edu.cn','https://seat.lib.tsinghua.edu.cn','https://zhjwxk.cic.tsinghua.edu.cn','https://card.tsinghua.edu.cn'].includes(origin))throw authError('CAMPUS_SERVICE_UNSUPPORTED');
+    if(![ASSESSMENT_ORIGIN,'https://cab.lib.tsinghua.edu.cn','https://seat.lib.tsinghua.edu.cn','https://zhjwxk.cic.tsinghua.edu.cn','https://card.tsinghua.edu.cn'].includes(origin))throw authError('CAMPUS_SERVICE_UNSUPPORTED');
     const candidate=new InfoClient(http);
     candidate.setIdCredentials(()=>{check();return {username:owner,password:'',fingerprint:device.fingerprint,finger3:device.finger3};});
-    if(origin==='https://cab.lib.tsinghua.edu.cn')await candidate.getLibRoomInfoList(owner,{readOnlyInitialization:true});
+    if(origin===ASSESSMENT_ORIGIN){
+      const assessmentReady=async()=>{
+        const home=await http.text(infoUrls.JXGL_PREFIX+new URL(ASSESSMENT_HOME).pathname,{signal});check();
+        return /<title[^>]*>[^<]*学生课程学习反馈系统/i.test(home)&&home.includes('/jxpg/f/jxpg/wj/xs/pgkcList');
+      };
+      if(await assessmentReady().catch(()=>{check();return false;})){
+        await persist();check();
+        return;
+      }
+      // Use the official fixed Info application selector and prove that the
+      // same account can reach the student home after its ticket is redeemed.
+      const entry=await candidate.resumeCampusPortal(infoUrls.ASSESSMENT_ROAM_ID,check);
+      check();
+      if(entry.origin!==ASSESSMENT_ORIGIN||![ASSESSMENT_ORIGIN,infoUrls.JXGL_PREFIX].includes(entry.upstreamOrigin)){
+        throw authError('CAMPUS_SERVICE_CALLBACK_REJECTED');
+      }
+      const destination=new URL(entry.url);
+      if(destination.origin!==ASSESSMENT_ORIGIN||destination.username||destination.password||destination.hash){
+        throw authError('CAMPUS_SERVICE_CALLBACK_REJECTED');
+      }
+      const landing=await http.request(entry.upstreamOrigin+destination.pathname+destination.search,{redirect:'manual',signal});
+      await landing.body?.cancel();check();
+      if(landing.status>=400)throw authError('CAMPUS_SERVICE_HTTP_'+landing.status);
+      if(!await assessmentReady())throw authError('CAMPUS_SERVICE_SSO_REQUIRED');
+    }else if(origin==='https://cab.lib.tsinghua.edu.cn')await candidate.getLibRoomInfoList(owner,{readOnlyInitialization:true});
     else if(origin==='https://seat.lib.tsinghua.edu.cn')await candidate.getLibraryList();
     else if(origin==='https://zhjwxk.cic.tsinghua.edu.cn'){
       // The business session can outlive the ID session. Check it before SSO,

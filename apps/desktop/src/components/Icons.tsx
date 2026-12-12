@@ -458,6 +458,16 @@ export const IconOrb = (p: SVGProps<SVGSVGElement>) => { const uiLocale = useUiL
   </svg>
 )); };
 
+/** 校园网关（完整模式一级功能页）：盾形网络桥接轮廓 */
+export const IconGateway = (p: SVGProps<SVGSVGElement>) => { const uiLocale = useUiLocale(); return ((
+  <svg {...base(p)}>
+    <path d="M12 3.2 5 6.2v5.4c0 4.6 3 8 7 9.4 4-1.4 7-4.8 7-9.4V6.2z" />
+    <circle cx="9.2" cy="11.2" r="1.4" />
+    <circle cx="14.8" cy="11.2" r="1.4" />
+    <path d="M10.6 11.2h2.8M12 12.6v3.2" />
+  </svg>
+)); };
+
 export function FolderIcon({ name, ...rest }: { name?: string } & SVGProps<SVGSVGElement>) {
   const uiLocale = useUiLocale();
 

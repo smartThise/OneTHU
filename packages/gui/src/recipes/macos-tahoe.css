@@ -1,0 +1,2814 @@
+/* ════════════════════════════════════════════════════════════════════════════
+ * OneTHU · macOS 新一代原生液态玻璃全站配方（Apple Music Tahoe × 映匣 Yingxia）
+ *
+ * 严格遵循 OneGUI 契约（R1/R5/R9）：零字面色值、零裸 px、全部走 --og-* 令牌。
+ * 作用域门控：仅在 html:root[data-mac-shell="tahoe"]:not(.is-phone) 生效，
+ * Windows / Linux / Android / 手机窄窗零副作用。
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/* ── ① 根画布、原生苹果排版基线与滚动条 ── */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) {
+  font-family: var(--og-mac-font-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  --ex-rail-w: calc(var(--og-mac-sidebar-w) + var(--og-mac-sidebar-inset));
+}
+
+/* macOS 27+ WKWebView 引擎缺陷：corner-shape: squircle 会打断 Core Animation
+   原生 CALayer.cornerRadius 快速通道，使同元素的 CABackdropLayer 产生偏移/模糊失效。
+   仅对 macOS WebKit 复位为 round；Windows WebView2 / Android Chromium 保留伙伴的超椭圆 squircle。 */
+html:root[data-mac-shell="tahoe"]:not([data-win-shell]):not([data-android-shell]):not(.is-phone) {
+  --og-corner-shape: round;
+}
+
+html:root[data-mac-shell="tahoe"][data-mac-sidebar="collapsed"]:not(.is-phone) {
+  --ex-rail-w: 0px;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone),
+html:root[data-mac-shell="tahoe"]:not(.is-phone) body {
+  background: var(--og-mac-stage);
+}
+
+/* 原生 AppKit NSGlassEffectView 激活时让 html/body 保持透明，
+   使桌面真实液态玻璃穿透悬浮侧栏，主内容舞台自绘通透舞台底。 */
+html:root[data-mac-shell="tahoe"][data-mac-native-glass="1"]:not(.is-phone),
+html:root[data-mac-shell="tahoe"][data-mac-native-glass="1"]:not(.is-phone) body {
+  background: transparent;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell {
+  background: transparent;
+  min-height: 100vh;
+}
+
+/* 原生 macOS 细悬浮滚动条 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) ::-webkit-scrollbar {
+  width: var(--og-mac-scrollbar-w);
+  height: var(--og-mac-scrollbar-w);
+}
+html:root[data-mac-shell="tahoe"]:not(.is-phone) ::-webkit-scrollbar-track {
+  background: transparent;
+}
+html:root[data-mac-shell="tahoe"]:not(.is-phone) ::-webkit-scrollbar-thumb {
+  background: var(--og-mac-scrollbar);
+  border-radius: var(--og-radius-full);
+}
+
+/* 隐藏旧版双顶栏 / 旧书签条 / 旧竖栏 / 底部 OneShot 快捷条：
+   macOS 液态壳由左侧悬浮侧栏与顶部悬浮 OH 胶囊接管，底部保持 100% 纯净留白。 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell > .ex-bbar,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell > .explorer-topbar,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell > .ex-rail,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell > .onego-bookmarks,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell > .simple-header,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell .oneshot {
+  display: none !important;
+}
+
+/* ── ② 全站图标死居中校准（彻底消除 -0.14em 基线偏移与盒模型偏心） ── */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(
+  .og-btn-icon,
+  .og-iconbtn,
+  .og-row-leading,
+  .og-settings-row-icon,
+  .og-input-icon,
+  .og-chip-icon,
+  .og-menu-icon,
+  .og-banner-icon,
+  .og-select-caret,
+  .og-tab,
+  .og-vtab,
+  .og-segment-item,
+  .settings-seg-item,
+  .mac-pill-slot,
+  .mac-pill-group,
+  .mac-sidebar,
+  .ohx-capsule,
+  .schedule-dock,
+  .vault-box-button,
+  .hard-refresh-fab,
+  .icon-btn
+) svg {
+  display: block;
+  vertical-align: 0;
+  flex-shrink: 0;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(.og-btn-icon, .og-input-icon, .og-chip-icon, .og-menu-icon, .og-banner-icon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 !important;
+  line-height: 1;
+  aspect-ratio: 1 / 1;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-iconbtn > .og-btn-icon {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ── ③ 映匣风动态氛围光晕（Ambient Hero Wash）与全出血内容舞台 ── */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-stage-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--og-z-base);
+  pointer-events: none;
+  background: var(--og-mac-stage);
+  transition: left var(--og-dur-3) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"][data-mac-native-glass="1"]:not(.is-phone) .mac-stage-backdrop {
+  left: calc(var(--og-mac-sidebar-w) + var(--og-mac-sidebar-inset));
+  border-radius: 0;
+  background: linear-gradient(
+    to right,
+    transparent 0,
+    var(--og-mac-stage) var(--og-space-4)
+  );
+}
+
+html:root[data-mac-shell="tahoe"][data-mac-native-glass="1"][data-mac-sidebar="collapsed"]:not(.is-phone) .mac-stage-backdrop {
+  left: 0;
+  border-radius: 0;
+  background: var(--og-mac-stage);
+}
+
+html:root[data-mac-shell="tahoe"][data-mac-native-glass="1"][data-og-skin="glass"]:not(.is-phone) .explorer-shell:not(.has-shell-wallpaper) .mac-stage-backdrop {
+  background: transparent;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell.has-shell-wallpaper .mac-stage-backdrop {
+  background: transparent;
+}
+
+/* 原生 Layer 0 已接管静态/渐变壁纸绘制时：隐去 WebView 内同图重复层与旧版全屏白纱，
+   让位于 WKWebView 之下的原生壁纸与 NSGlassEffectContainerView 真实液态玻璃无损穿透。
+   注意：绝不对 .explorer-content 挂 mask-image，否则会截断其内 position: fixed 反差纱导致 x=250px 竖缝。 */
+html:root[data-mac-shell="tahoe"][data-mac-native-pills="1"][data-mac-native-wallpaper="1"]:not(.is-phone) .shell-wallpaper-img {
+  opacity: 0;
+}
+
+html:root[data-mac-shell="tahoe"][data-mac-native-pills="1"][data-og-skin="glass"]:not(.is-phone) .explorer-shell .explorer-content::before {
+  background: transparent;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-ambient-wash {
+  position: fixed;
+  top: 0;
+  left: var(--ex-rail-w, 0px);
+  right: 0;
+  height: var(--og-mac-hero-wash-h);
+  z-index: var(--og-z-base);
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 68% 82% at 24% 0%, color-mix(in srgb, var(--og-accent) 13%, transparent), transparent 72%),
+    radial-gradient(ellipse 52% 72% at 78% 0%, color-mix(in srgb, var(--og-info) 8%, transparent), transparent 74%);
+  transition: left var(--og-dur-3) var(--og-mac-ease-apple), opacity var(--og-dur-3) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-scheme="dark"]:not(.is-phone) .mac-ambient-wash {
+  background:
+    radial-gradient(ellipse 68% 84% at 24% 0%, color-mix(in srgb, var(--og-accent) 20%, transparent), transparent 72%),
+    radial-gradient(ellipse 52% 72% at 78% 0%, color-mix(in srgb, var(--og-info) 12%, transparent), transparent 74%);
+}
+
+/* 有自定义壁纸时完全让路，避免冲淡壁纸色彩与玻璃投射 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell.has-shell-wallpaper .mac-ambient-wash {
+  opacity: 0;
+}
+
+/* 主内容区：精确压过 workbench.css:764/767 (0,6,1)/(0,7,1) 160px 顶部净空，
+   彻底消除普通页与日程页顶/左/右/底叠加留白；每页只吃一份干净的 20px 页边距，日程 100% 全出血。 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell.is-mac-tahoe > .explorer-content,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell.is-mac-tahoe > .explorer-content:not(.is-home-canvas):not(.is-onepage-canvas),
+html:root[data-mac-shell="tahoe"]:not(.is-phone).tabs-vertical .explorer-shell.is-mac-tahoe > .explorer-content:not(.is-home-canvas):not(.is-onepage-canvas) {
+  margin-left: calc(var(--og-mac-sidebar-w) + var(--og-mac-sidebar-inset) + var(--og-space-2)) !important;
+  margin-right: 0 !important;
+  width: calc(100% - var(--og-mac-sidebar-w) - var(--og-mac-sidebar-inset) - var(--og-space-2)) !important;
+  max-width: none !important;
+  padding: var(--og-mac-stage-top) 0 0 !important;
+  transition:
+    margin-left var(--og-dur-3) var(--og-mac-ease-apple),
+    width var(--og-dur-3) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"][data-mac-sidebar="collapsed"]:not(.is-phone) .explorer-shell.is-mac-tahoe > .explorer-content,
+html:root[data-mac-shell="tahoe"][data-mac-sidebar="collapsed"]:not(.is-phone) .explorer-shell.is-mac-tahoe > .explorer-content:not(.is-home-canvas):not(.is-onepage-canvas),
+html:root[data-mac-shell="tahoe"][data-mac-sidebar="collapsed"]:not(.is-phone).tabs-vertical .explorer-shell.is-mac-tahoe > .explorer-content:not(.is-home-canvas):not(.is-onepage-canvas) {
+  margin-left: 0 !important;
+  width: 100% !important;
+}
+
+/* 普通内容页：只在 explorer-panel 上留唯一一份 20px 左右留白 + 24px 底部呼吸，归零内层叠加边距 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell.is-mac-tahoe .explorer-panel {
+  padding-bottom: var(--og-mac-stage-bottom);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell.is-mac-tahoe:not(.is-simple) .explorer-panel[data-tab-page]:not(.is-home-canvas):not(.is-onepage-canvas):not([data-tab-page="schedule"]) {
+  padding: var(--og-space-1) var(--og-mac-stage-gutter) var(--og-mac-stage-bottom) !important;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone):not(.is-schedule-page) .explorer-shell.is-mac-tahoe.is-simple > .explorer-content:not(.is-home-canvas):not(.is-onepage-canvas) {
+  padding: var(--og-mac-stage-top) var(--og-mac-stage-gutter) var(--og-mac-stage-bottom) !important;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell.is-mac-tahoe .og-page {
+  --og-page-pad-x: 0px;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell.is-mac-tahoe .og-page-inner {
+  padding-block: 0 var(--og-space-4);
+  max-width: 100%;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell.is-mac-tahoe .og-pagehead {
+  margin-bottom: var(--og-space-4);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell.is-mac-tahoe .vault-page {
+  padding-top: var(--og-space-2);
+}
+
+/* 首页 / OnePage 自由画布：紧凑顶距 + 零底部死留白 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell.is-mac-tahoe > .explorer-content.is-home-canvas,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell.is-mac-tahoe > .explorer-content.is-onepage-canvas {
+  --home-canvas-top: var(--og-mac-stage-top);
+  padding: var(--og-mac-stage-top) 0 var(--og-mac-stage-bottom) !important;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell.is-mac-tahoe .home-tab.home-free {
+  padding: var(--og-space-3) var(--og-mac-stage-gutter) var(--og-mac-stage-bottom);
+  min-height: calc(100dvh - var(--og-mac-stage-top));
+}
+
+/* 日程页：真正到边到角全出血铺满（紧贴悬浮工具栏下方，右底零冗余留白） */
+html:root[data-mac-shell="tahoe"].is-schedule-page:not(.is-phone) .explorer-shell.is-mac-tahoe {
+  --og-c-schedule-chrome-bottom: 0px;
+  --og-c-schedule-dock-bottom: var(--og-space-5);
+}
+
+html:root[data-mac-shell="tahoe"].is-schedule-page:not(.is-phone) .explorer-shell.is-mac-tahoe > .explorer-content,
+html:root[data-mac-shell="tahoe"].is-schedule-page:not(.is-phone) .explorer-shell.is-mac-tahoe > .explorer-content:not(.is-home-canvas):not(.is-onepage-canvas),
+html:root[data-mac-shell="tahoe"].is-schedule-page:not(.is-phone).tabs-vertical .explorer-shell.is-mac-tahoe > .explorer-content:not(.is-home-canvas):not(.is-onepage-canvas),
+html:root[data-mac-shell="tahoe"].is-schedule-page:not(.is-phone) .explorer-shell.is-mac-tahoe.is-simple > .explorer-content {
+  padding: var(--og-mac-stage-top) 0 0 !important;
+}
+
+html:root[data-mac-shell="tahoe"].is-schedule-page:not(.is-phone) .explorer-panel:has(.schedule-workspace) {
+  padding: 0 !important;
+}
+
+html:root[data-mac-shell="tahoe"].is-schedule-page:not(.is-phone) .schedule-workspace > .schedule-stage {
+  border-top-left-radius: var(--og-mac-card-radius);
+  border-top: 1px solid var(--og-mac-rim-stroke);
+  border-left: 1px solid var(--og-mac-rim-stroke);
+  overflow: hidden;
+}
+
+/* 日程页在玻璃模式下改为通透阅读玻璃面（避免整块实心白板），课程色块与时间网格保持高可读 */
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"].is-schedule-page:not(.is-phone) .schedule-workspace > .schedule-stage {
+  background: var(--og-fill-reading);
+  -webkit-backdrop-filter: var(--og-reading-blur);
+  backdrop-filter: var(--og-reading-blur);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"].is-schedule-page:not(.is-phone) :is(.schedule-timeline, .schedule-week, .schedule-day-head) {
+  background: transparent;
+}
+
+/* 在线服务（THOS）在玻璃模式下统一对齐 dev3 通透玻璃，告别实心白块 */
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) :is(.thos-search, .thos-note, .thos-tabs button:not(.is-active)) {
+  background: var(--og-fill-surface);
+  border-color: var(--og-mac-rim-stroke);
+  -webkit-backdrop-filter: var(--og-surface-blur);
+  backdrop-filter: var(--og-surface-blur);
+}
+
+html:root[data-mac-shell="tahoe"].is-schedule-page:not(.is-phone) .mac-edge-fade-bottom {
+  display: none;
+}
+
+/* ── ④ macOS 26 渐进滚动边缘羽化（纯渐变不加 backdrop-filter，杜绝 WebKit 双层模糊互殴与灰带） ── */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-edge-fade-top {
+  position: fixed;
+  top: 0;
+  left: calc(var(--og-mac-sidebar-w) + var(--og-mac-sidebar-inset));
+  right: 0;
+  height: var(--og-mac-edge-fade-top);
+  z-index: var(--og-mac-z-edge-fade);
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--og-mac-edge-fade) 82%, transparent) 0%,
+    color-mix(in srgb, var(--og-mac-edge-fade) 32%, transparent) 56%,
+    transparent 100%
+  );
+  transition: left var(--og-dur-3) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-edge-fade-bottom {
+  position: fixed;
+  bottom: 0;
+  left: calc(var(--og-mac-sidebar-w) + var(--og-mac-sidebar-inset));
+  right: 0;
+  height: var(--og-mac-edge-fade-bottom);
+  z-index: var(--og-mac-z-edge-fade);
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--og-mac-edge-fade) 58%, transparent) 0%,
+    transparent 100%
+  );
+  transition: left var(--og-dur-3) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"][data-mac-sidebar="collapsed"]:not(.is-phone) .mac-edge-fade-top,
+html:root[data-mac-shell="tahoe"][data-mac-sidebar="collapsed"]:not(.is-phone) .mac-edge-fade-bottom {
+  left: 0;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell.has-shell-wallpaper .mac-edge-fade-top,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-shell.has-shell-wallpaper .mac-edge-fade-bottom,
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .mac-edge-fade-top,
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .mac-edge-fade-bottom {
+  background: transparent;
+}
+
+/* ── ⑤ 悬浮内缩液态玻璃侧栏（实心=纯净不透明面；玻璃=严格对齐 dev3 材质档；原生 macOS 26+=苹果 NSGlassEffectView） ── */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar {
+  position: fixed;
+  top: var(--og-mac-sidebar-inset);
+  left: var(--og-mac-sidebar-inset);
+  bottom: var(--og-mac-sidebar-inset);
+  width: var(--og-mac-sidebar-w);
+  z-index: var(--og-mac-z-sidebar);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--og-mac-sidebar-radius);
+  background: var(--og-surface-2);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow:
+    var(--og-mac-shadow-sidebar),
+    inset 0 1px 0 var(--og-mac-rim-top);
+  overflow: hidden;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform var(--og-dur-3) var(--og-mac-ease-apple),
+    opacity var(--og-dur-2) var(--og-mac-ease-apple),
+    background-color var(--og-dur-2) var(--og-mac-ease-apple),
+    box-shadow var(--og-dur-2) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .mac-sidebar {
+  background: var(--og-fill-surface);
+  -webkit-backdrop-filter: var(--og-surface-blur);
+  backdrop-filter: var(--og-surface-blur);
+}
+
+/* 对角镜面折射描边（仅玻璃模式且未启用原生 NSGlassEffectView 时的 CSS 高光边缘） */
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) :is(.mac-sidebar, .mac-pill-group, .mac-title-pill)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    145deg,
+    var(--og-mac-specular) 0%,
+    transparent 38%,
+    transparent 68%,
+    var(--og-mac-rim-edge) 100%
+  );
+  -webkit-mask: linear-gradient(var(--og-ref-ink-0) 0 0) content-box, linear-gradient(var(--og-ref-ink-0) 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(var(--og-ref-ink-0) 0 0) content-box, linear-gradient(var(--og-ref-ink-0) 0 0);
+  mask-composite: exclude;
+}
+
+/* 原生 AppKit NSGlassEffectView v2 激活时（仅确认原生多胶囊与壁纸层就位后生效）：
+   撤掉侧栏/工具栏胶囊/居中 OH 胶囊的 CSS 假磨砂与双层边框阴影，让苹果原生 NSGlassEffectView 无损穿透。 */
+html:root[data-mac-shell="tahoe"][data-mac-native-pills="1"][data-og-skin="glass"]:not(.is-phone) :is(
+  .mac-sidebar,
+  .mac-pill-group,
+  .mac-title-pill,
+  .mac-toolbar-center .ohx-capsule
+) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html:root[data-mac-shell="tahoe"][data-mac-native-pills="1"][data-og-skin="glass"]:not(.is-phone) :is(
+  .mac-sidebar,
+  .mac-pill-group,
+  .mac-title-pill
+)::before {
+  display: none;
+}
+
+html:root[data-mac-shell="tahoe"][data-mac-sidebar="collapsed"]:not(.is-phone) .mac-sidebar {
+  transform: translate3d(calc((var(--og-mac-sidebar-w) + var(--og-mac-sidebar-inset) + var(--og-space-4)) * -1), 0, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+html:root[data-mac-shell="tahoe"].is-window-inactive:not(.is-phone) .mac-sidebar {
+  box-shadow: var(--og-elev-1), inset 0 1px 0 var(--og-mac-rim-edge);
+}
+
+html:root[data-mac-shell="tahoe"].is-window-inactive:not(.is-phone) .mac-sidebar .mac-nav-item.is-active {
+  color: var(--og-content-2);
+}
+
+.mac-sidebar-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--og-space-1);
+  height: var(--og-mac-traffic-clearance);
+  padding: 0 var(--og-mac-sidebar-pad);
+  user-select: none;
+}
+
+.mac-sidebar-brand-preview {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--og-space-2);
+  font-family: var(--og-mac-font-display);
+  font-size: var(--og-text-label);
+  font-weight: var(--og-weight-semibold);
+  letter-spacing: var(--og-tracking-title);
+  color: var(--og-content-1);
+  opacity: 0.88;
+}
+
+.mac-chrome-iconbtn {
+  width: var(--og-ctl-h-sm) !important;
+  height: var(--og-ctl-h-sm) !important;
+  min-width: var(--og-ctl-h-sm) !important;
+  min-height: var(--og-ctl-h-sm) !important;
+  border-radius: var(--og-radius-full) !important;
+}
+
+.mac-mini-iconbtn {
+  width: var(--og-mac-icon-box) !important;
+  height: var(--og-mac-icon-box) !important;
+  min-width: var(--og-mac-icon-box) !important;
+  min-height: var(--og-mac-icon-box) !important;
+  border-radius: var(--og-radius-sm) !important;
+}
+
+.mac-sidebar-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--og-space-1) var(--og-space-2) var(--og-space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--og-space-3);
+  scrollbar-width: none;
+}
+
+.mac-sidebar-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.mac-sidebar-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--og-space-0);
+}
+
+.mac-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--og-space-1);
+  padding: var(--og-space-1) var(--og-space-2);
+  min-height: var(--og-space-6);
+}
+
+.mac-section-title {
+  font-size: var(--og-mac-text-section);
+  font-weight: var(--og-weight-semibold);
+  letter-spacing: var(--og-mac-tracking-micro);
+  color: var(--og-content-3);
+  text-transform: uppercase;
+  user-select: none;
+  line-height: 1;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .mac-section-toggle {
+  justify-content: flex-start !important;
+  padding: 0 var(--og-space-1) !important;
+  min-height: var(--og-space-6) !important;
+  height: var(--og-space-6) !important;
+  gap: var(--og-space-1) !important;
+  font-size: var(--og-mac-text-section) !important;
+  font-weight: var(--og-weight-semibold) !important;
+  letter-spacing: var(--og-mac-tracking-micro);
+  color: var(--og-content-3);
+  border-radius: var(--og-radius-sm) !important;
+}
+
+.mac-section-toggle .og-btn-icon {
+  transition: transform var(--og-dur-2) var(--og-mac-ease-apple);
+}
+
+.mac-section-toggle.is-expanded .og-btn-icon {
+  transform: rotate(90deg);
+}
+
+.mac-section-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--og-space-0);
+}
+
+/* 侧栏行项：使用 Btn 原生 icon + label flex 槽，图标与文字严格同心居中 */
+.mac-nav-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .mac-nav-item {
+  width: 100%;
+  justify-content: flex-start !important;
+  align-items: center !important;
+  height: var(--og-mac-sidebar-item-h) !important;
+  min-height: var(--og-mac-sidebar-item-h) !important;
+  padding: 0 var(--og-space-2) !important;
+  gap: var(--og-space-2) !important;
+  border-radius: var(--og-mac-sidebar-item-radius) !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--og-content-2);
+  font-size: var(--og-text-body) !important;
+  font-weight: var(--og-weight-medium) !important;
+  box-shadow: none !important;
+  transition:
+    background-color var(--og-dur-1) var(--og-mac-ease-apple),
+    color var(--og-dur-1) var(--og-mac-ease-apple),
+    box-shadow var(--og-dur-1) var(--og-mac-ease-apple),
+    transform var(--og-dur-1) var(--og-mac-ease-spring) !important;
+}
+
+.mac-nav-item > .og-btn-icon:first-child {
+  width: var(--og-mac-icon-box);
+  height: var(--og-mac-icon-box);
+  color: var(--og-content-3);
+  transition: color var(--og-dur-1) var(--og-mac-ease-apple);
+}
+
+.mac-nav-item > .og-btn-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  line-height: 1.25;
+}
+
+.mac-nav-item > .og-btn-icon:last-child:not(:first-child) {
+  margin-left: auto;
+  color: var(--og-content-3);
+  transition: transform var(--og-dur-2) var(--og-mac-ease-apple);
+}
+
+.mac-nav-item.is-expanded > .og-btn-icon:last-child:not(:first-child) {
+  transform: rotate(90deg);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .mac-nav-item:hover {
+  background: var(--og-mac-item-hover) !important;
+  color: var(--og-content-1);
+}
+
+.mac-nav-item:hover::after,
+.mac-nav-item:active::after {
+  background: transparent !important;
+}
+
+.mac-nav-item:active {
+  scale: 0.988;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .mac-nav-item.is-active {
+  background: var(--og-mac-item-active) !important;
+  color: var(--og-content-1);
+  font-weight: var(--og-weight-semibold) !important;
+  box-shadow:
+    var(--og-mac-shadow-item),
+    inset 0 1px 0 var(--og-mac-rim-top) !important;
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .mac-sidebar .mac-nav-item.is-active,
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-tab.is-active {
+  background: color-mix(in srgb, var(--og-surface-1) 48%, transparent) !important;
+  box-shadow:
+    var(--og-mac-shadow-item),
+    inset 0 1px 0 var(--og-mac-rim-top) !important;
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"][data-og-scheme="dark"]:not(.is-phone) .mac-sidebar .mac-nav-item.is-active,
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"][data-og-scheme="dark"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-tab.is-active {
+  background: color-mix(in srgb, var(--og-surface-1) 24%, transparent) !important;
+}
+
+.mac-nav-item.is-active > .og-btn-icon:first-child {
+  color: var(--og-accent);
+}
+
+/* 侧栏内嵌完整 TabStrip（保留全部拖拽排序/停留建工作区/工作区整组拖拽/拖出脱离/右键菜单/暂存箱/FLIP 动效） */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip-wrap.is-mac-sidebar {
+  display: block;
+  flex: none;
+  width: 100%;
+  min-width: 0;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--og-space-0);
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  padding: 0;
+  margin: 0;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--og-space-1);
+  width: 100%;
+  max-width: none;
+  height: var(--og-mac-sidebar-item-h);
+  min-height: var(--og-mac-sidebar-item-h);
+  padding: 0 var(--og-space-1) 0 var(--og-space-2);
+  border-radius: var(--og-mac-sidebar-item-radius);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--og-content-2);
+  box-shadow: none;
+  box-sizing: border-box;
+  transition:
+    background-color var(--og-dur-1) var(--og-mac-ease-apple),
+    color var(--og-dur-1) var(--og-mac-ease-apple),
+    box-shadow var(--og-dur-1) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-tab:hover {
+  background: var(--og-mac-item-hover);
+  color: var(--og-content-1);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-tab.is-active {
+  background: var(--og-mac-item-active);
+  color: var(--og-content-1);
+  font-weight: var(--og-weight-semibold);
+  box-shadow:
+    var(--og-mac-shadow-item),
+    inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-tab.is-dragging {
+  background: var(--og-mac-pill-hover);
+  color: var(--og-content-1);
+  box-shadow: var(--og-mac-shadow-pill);
+  border-color: var(--og-mac-rim-stroke);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-tab[data-ws-frame="1"] {
+  outline: var(--og-ring-width) dashed var(--og-accent);
+  outline-offset: calc(var(--og-geo-xs) * -1);
+  background: color-mix(in srgb, var(--og-accent) 12%, transparent);
+  color: var(--og-content-1);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-tab-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--og-space-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--og-text-body);
+  font-weight: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-tab-glyph {
+  flex: none;
+  width: var(--og-mac-icon-box);
+  height: var(--og-mac-icon-box);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--og-content-3);
+  transition: color var(--og-dur-1) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-tab.is-active .ex-tab-glyph {
+  color: var(--og-accent);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-tab-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.25;
+}
+
+/* 关闭标签按钮：纯 flex 同心居中，零 translateY 冲突，彻底告别点击跳动卡顿 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-tab-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--og-mac-icon-box);
+  height: var(--og-mac-icon-box);
+  padding: 0;
+  border: 0;
+  border-radius: var(--og-radius-full);
+  background: transparent;
+  color: var(--og-content-3);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--og-dur-1) var(--og-mac-ease-apple),
+    background-color var(--og-dur-1) var(--og-mac-ease-apple),
+    color var(--og-dur-1) var(--og-mac-ease-apple),
+    scale var(--og-dur-1) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar :is(.ex-tab:hover, .ex-tab.is-active, .ex-tab:focus-within) .ex-tab-close {
+  opacity: 1;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-tab-close:hover {
+  background: var(--og-mac-item-hover);
+  color: var(--og-content-1);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-tab-close:active {
+  scale: 0.9;
+}
+
+/* 工作区分组底板（Apple Music 播放列表文件夹风格 + 完整整组拖拽与关闭） */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-ws-band {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--og-space-0);
+  width: 100%;
+  padding: var(--og-space-1);
+  border-radius: var(--og-radius-lg);
+  background: color-mix(in srgb, var(--ws-color, var(--og-accent)) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ws-color, var(--og-accent)) 18%, transparent);
+  box-sizing: border-box;
+  transition:
+    background-color var(--og-dur-1) var(--og-mac-ease-apple),
+    box-shadow var(--og-dur-1) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-ws-band[data-ws-drop="1"] {
+  background: color-mix(in srgb, var(--ws-color, var(--og-accent)) 18%, transparent);
+  box-shadow:
+    inset 0 0 0 var(--og-ring-width) var(--ws-color, var(--og-accent)),
+    var(--og-mac-shadow-item);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-ws-band[data-ws-dragging="1"] {
+  background: var(--og-mac-pill-hover);
+  box-shadow: var(--og-mac-shadow-pill);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-ws-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--og-space-1);
+  padding: 0 var(--og-space-1);
+  min-height: var(--og-space-7);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-ws-fold {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--og-space-2);
+  padding: var(--og-space-1);
+  border: 0;
+  border-radius: var(--og-radius-sm);
+  background: transparent;
+  color: var(--ws-color, var(--og-accent));
+  font-family: inherit;
+  font-size: var(--og-text-label);
+  font-weight: var(--og-weight-semibold);
+  cursor: pointer;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-ws-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-ws-count {
+  font-size: var(--og-text-micro);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-ws-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--og-mac-icon-box);
+  height: var(--og-mac-icon-box);
+  border: 0;
+  border-radius: var(--og-radius-full);
+  background: transparent;
+  color: var(--og-content-3);
+  cursor: pointer;
+  opacity: 0.7;
+  transition:
+    opacity var(--og-dur-1) var(--og-mac-ease-apple),
+    background-color var(--og-dur-1) var(--og-mac-ease-apple),
+    color var(--og-dur-1) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-ws-close:hover {
+  opacity: 1;
+  background: var(--og-mac-item-hover);
+  color: var(--og-content-1);
+}
+
+.mac-empty-tabs {
+  padding: var(--og-space-1) var(--og-space-2);
+  font-size: var(--og-text-micro);
+  color: var(--og-content-3);
+}
+
+.mac-sidebar-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--og-space-1);
+  padding: var(--og-space-2);
+  border-top: 1px solid var(--og-mac-rim-stroke);
+}
+
+.mac-sidebar-profile {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ── ⑥ 顶部悬浮液态玻璃工具栏 + 居中 OH 玻璃胶囊 ── */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-toolbar {
+  position: fixed;
+  top: var(--og-mac-sidebar-inset);
+  left: calc(var(--og-mac-sidebar-w) + var(--og-mac-sidebar-inset) + var(--og-space-3));
+  right: var(--og-space-4);
+  height: var(--og-mac-toolbar-h);
+  z-index: var(--og-mac-z-toolbar);
+  display: grid;
+  grid-template-columns: minmax(min-content, 1fr) minmax(0, var(--og-mac-capsule-max-w)) minmax(min-content, 1fr);
+  align-items: center;
+  gap: var(--og-space-3);
+  pointer-events: none;
+  transition: left var(--og-dur-3) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"][data-mac-sidebar="collapsed"]:not(.is-phone) .mac-toolbar {
+  left: var(--og-mac-toolbar-collapsed-left);
+}
+
+.mac-toolbar-left,
+.mac-toolbar-center,
+.mac-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: var(--og-space-2);
+  min-width: 0;
+  pointer-events: none;
+}
+
+.mac-toolbar-left { justify-content: flex-start; }
+.mac-toolbar-center { justify-content: center; width: 100%; pointer-events: auto; }
+.mac-toolbar-right { justify-content: flex-end; }
+.mac-pill-slot { display: inline-flex; align-items: center; justify-content: center; }
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-toolbar #ex-bbar-onego-btn,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-toolbar #ex-bbar-onego-btn:hover {
+  background: transparent !important;
+  color: inherit !important;
+  padding-inline: 0 !important;
+  border-radius: var(--og-radius-full) !important;
+}
+
+.mac-pill-group {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--og-space-0);
+  height: var(--og-mac-pill-h);
+  padding: 0 var(--og-mac-seg-pad);
+  border-radius: var(--og-radius-full);
+  background: var(--og-surface-1);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow:
+    var(--og-mac-shadow-pill),
+    inset 0 1px 0 var(--og-mac-rim-top);
+  pointer-events: auto;
+  transition:
+    background-color var(--og-dur-1) var(--og-mac-ease-apple),
+    box-shadow var(--og-dur-2) var(--og-mac-ease-apple);
+}
+
+.mac-pill-group:hover {
+  background: var(--og-surface-2);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .mac-pill-group {
+  background: var(--og-fill-surface);
+  -webkit-backdrop-filter: var(--og-surface-blur);
+  backdrop-filter: var(--og-surface-blur);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .mac-pill-group:hover {
+  background: color-mix(in srgb, var(--og-surface-1) calc(var(--og-material-opacity) + 10%), transparent);
+}
+
+html:root[data-mac-shell="tahoe"][data-mac-native-pills="1"][data-og-skin="glass"]:not(.is-phone) .mac-pill-group,
+html:root[data-mac-shell="tahoe"][data-mac-native-pills="1"][data-og-skin="glass"]:not(.is-phone) .mac-pill-group:hover {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.mac-pill-group .og-iconbtn {
+  width: var(--og-ctl-h-sm) !important;
+  height: var(--og-ctl-h-sm) !important;
+  min-width: var(--og-ctl-h-sm) !important;
+  min-height: var(--og-ctl-h-sm) !important;
+  border-radius: var(--og-radius-full) !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.mac-pill-group .og-iconbtn:hover {
+  background: var(--og-mac-item-hover) !important;
+}
+
+.mac-title-pill {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--og-space-2);
+  height: var(--og-mac-pill-h);
+  max-width: 100%;
+  padding: 0 var(--og-space-3);
+  border-radius: var(--og-radius-full);
+  background: var(--og-surface-1);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow:
+    var(--og-mac-shadow-pill),
+    inset 0 1px 0 var(--og-mac-rim-top);
+  color: var(--og-content-1);
+  font-family: var(--og-mac-font-display);
+  font-size: var(--og-text-label);
+  font-weight: var(--og-weight-semibold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: auto;
+  opacity: 0;
+  transform: translate3d(0, calc(var(--og-space-1) * -1), 0) scale(0.96);
+  transition:
+    opacity var(--og-dur-2) var(--og-mac-ease-apple),
+    transform var(--og-dur-2) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .mac-title-pill {
+  background: var(--og-fill-surface);
+  -webkit-backdrop-filter: var(--og-surface-blur);
+  backdrop-filter: var(--og-surface-blur);
+}
+
+html:root[data-mac-shell="tahoe"][data-mac-native-pills="1"][data-og-skin="glass"]:not(.is-phone) .mac-title-pill {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.mac-title-pill.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* 顶部居中 OH 液态玻璃胶囊：实心=纯实底；玻璃=严格对齐 dev3 --og-fill-surface / --og-surface-blur；原生 macOS 26+=苹果 NSGlassEffectView */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-toolbar-center .ohx-capsule {
+  position: relative;
+  margin: 0 !important;
+  width: 100%;
+  min-width: 0;
+  height: var(--og-mac-pill-h) !important;
+  padding: 0 var(--og-space-4);
+  border-radius: var(--og-radius-full) !important;
+  background: var(--og-surface-1);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow:
+    var(--og-mac-shadow-pill),
+    inset 0 1px 0 var(--og-mac-rim-top);
+  transition:
+    transform var(--og-dur-1) var(--og-mac-ease-apple),
+    background-color var(--og-dur-2) var(--og-mac-ease-apple),
+    border-color var(--og-dur-2) var(--og-mac-ease-apple),
+    box-shadow var(--og-dur-2) var(--og-mac-ease-apple);
+}
+
+/* 顶部 OH 胶囊常态文案严格几何居中：取消非对称 .ohx-slot，将星标与徽标锚定右侧对称留位 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-toolbar-center .ohx-capsule:not(.is-open):not(.is-hold) {
+  justify-content: center;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-toolbar-center .ohx-capsule:not(.is-open):not(.is-hold) .ohx-slot {
+  display: none;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-toolbar-center .ohx-capsule:not(.is-open):not(.is-hold) :is(.ohx-mark-wrap, .harness-mark) {
+  margin-left: 0 !important;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-toolbar-center .ohx-capsule:not(.is-open):not(.is-hold) .ohx-capsule-ph {
+  flex: 0 1 auto !important;
+  margin-right: 0 !important;
+  text-align: center;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-toolbar-center .ohx-capsule:not(.is-open):not(.is-hold):has(.ohx-star, .ohx-capsule-badge) {
+  padding-inline: calc(var(--og-ctl-chip-h-sm) + var(--og-space-3));
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-toolbar-center .ohx-capsule:not(.is-open):not(.is-hold) :is(.ohx-star, .ohx-capsule-badge) {
+  position: absolute;
+  right: var(--og-space-3);
+  margin: 0;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-toolbar-center .ohx-capsule:not(.is-open):not(.is-hold):has(.ohx-star) .ohx-capsule-badge {
+  right: calc(var(--og-space-3) + var(--og-ctl-chip-h-sm) + var(--og-space-1));
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .mac-toolbar-center .ohx-capsule {
+  background: var(--og-fill-surface);
+  -webkit-backdrop-filter: var(--og-surface-blur);
+  backdrop-filter: var(--og-surface-blur);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-toolbar-center .ohx-capsule .ohx-mark-wrap,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-toolbar-center .ohx-capsule .ex-tab-star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-toolbar-center .ohx-capsule:hover {
+  background: var(--og-surface-2);
+  border-color: var(--og-line-2);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .mac-toolbar-center .ohx-capsule:hover {
+  background: color-mix(in srgb, var(--og-surface-1) calc(var(--og-material-opacity) + 10%), transparent);
+  border-color: var(--og-line-2);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-toolbar-center .ohx-capsule.is-open,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .mac-toolbar-center .ohx-capsule.is-hold {
+  background: var(--og-surface-1);
+  border-color: var(--og-accent);
+  box-shadow:
+    var(--og-mac-shadow-sidebar),
+    0 0 0 var(--og-mac-ring-w) color-mix(in srgb, var(--og-accent) 24%, transparent),
+    inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .mac-toolbar-center .ohx-capsule.is-open,
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .mac-toolbar-center .ohx-capsule.is-hold {
+  background: var(--og-fill-reading);
+}
+
+html:root[data-mac-shell="tahoe"][data-mac-native-pills="1"][data-og-skin="glass"]:not(.is-phone) .mac-toolbar-center .ohx-capsule,
+html:root[data-mac-shell="tahoe"][data-mac-native-pills="1"][data-og-skin="glass"]:not(.is-phone) .mac-toolbar-center .ohx-capsule:hover {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html:root[data-mac-shell="tahoe"][data-mac-native-pills="1"][data-og-skin="glass"]:not(.is-phone) .mac-toolbar-center .ohx-capsule.is-open,
+html:root[data-mac-shell="tahoe"][data-mac-native-pills="1"][data-og-skin="glass"]:not(.is-phone) .mac-toolbar-center .ohx-capsule.is-hold {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--og-accent) 55%, transparent);
+  box-shadow: 0 0 0 var(--og-mac-ring-w) color-mix(in srgb, var(--og-accent) 24%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* ── ⑦ 全站原生 macOS 控件体系（开关 / 分段条 / 滑条 / 进度条 / 输入框 / 勾选 / 按钮） ── */
+
+/* A. macOS 原生开关（Switch）：四边 1px 对称留白 + 纯白浮雕圆钮 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-switch {
+  width: var(--og-mac-switch-w);
+  height: var(--og-mac-switch-h);
+  border: 1px solid var(--og-mac-rim-stroke);
+  background: var(--og-mac-switch-off);
+  box-shadow: var(--og-mac-inset-shadow);
+  transition:
+    background-color var(--og-dur-2) var(--og-mac-ease-apple),
+    border-color var(--og-dur-2) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-switch-thumb {
+  left: var(--og-geo-hairline);
+  width: var(--og-mac-switch-knob);
+  height: var(--og-mac-switch-knob);
+  background: var(--og-mac-knob);
+  box-shadow: var(--og-mac-knob-shadow);
+  transition: transform var(--og-dur-2) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-switch.is-checked {
+  background: var(--og-accent);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 var(--og-mac-rim-edge);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-switch.is-checked .og-switch-thumb {
+  background: var(--og-mac-knob);
+  transform: translate(calc(var(--og-mac-switch-w) - var(--og-mac-switch-knob) - var(--og-space-1)), -50%);
+}
+
+/* B. macOS 原生分段控件 & 分段页签条（Segment / Tabs--segmented / Settings Top Seg） */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(.og-segment, .og-tabs--segmented, .settings-seg) {
+  padding: var(--og-mac-seg-pad);
+  gap: var(--og-space-0);
+  border-radius: var(--og-mac-seg-radius);
+  background: var(--og-mac-track);
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow: var(--og-mac-inset-shadow);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(.og-segment-item, .og-tabs--segmented .og-tab, .settings-seg-item) {
+  height: var(--og-mac-seg-h);
+  min-height: var(--og-mac-seg-h);
+  padding: 0 var(--og-space-3);
+  border-radius: calc(var(--og-mac-seg-radius) - var(--og-mac-seg-pad));
+  color: var(--og-content-2);
+  font-size: var(--og-text-label);
+  font-weight: var(--og-weight-medium);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--og-space-1);
+  transition:
+    color var(--og-dur-1) var(--og-mac-ease-apple),
+    background-color var(--og-dur-1) var(--og-mac-ease-apple),
+    box-shadow var(--og-dur-2) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(.og-segment-item, .og-tabs--segmented .og-tab, .settings-seg-item):hover {
+  color: var(--og-content-1);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(.og-segment-item.is-active, .settings-seg-item.is-active) {
+  background: var(--og-mac-thumb);
+  color: var(--og-content-1);
+  font-weight: var(--og-weight-semibold);
+  box-shadow:
+    var(--og-mac-shadow-item),
+    inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-tabs--segmented .og-tab.is-active {
+  color: var(--og-content-1);
+  font-weight: var(--og-weight-semibold);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-tabs--segmented .og-tabs-indicator,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-segment-indicator {
+  top: var(--og-mac-seg-pad);
+  bottom: var(--og-mac-seg-pad);
+  height: auto;
+  border-radius: calc(var(--og-mac-seg-radius) - var(--og-mac-seg-pad));
+  background: var(--og-mac-thumb);
+  box-shadow:
+    var(--og-mac-shadow-item),
+    inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+/* C. macOS 原生滑条（Slider）与进度条（Progress） */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-slider-track {
+  height: var(--og-mac-slider-track);
+  background: var(--og-mac-track);
+  box-shadow: var(--og-mac-inset-shadow);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-slider-thumb {
+  width: var(--og-mac-slider-knob);
+  height: var(--og-mac-slider-knob);
+  border: 1px solid var(--og-mac-rim-stroke);
+  background: var(--og-mac-knob);
+  box-shadow: var(--og-mac-knob-shadow);
+  transition: transform var(--og-dur-1) var(--og-mac-ease-spring), box-shadow var(--og-dur-1) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-slider-thumb:hover,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-slider-thumb.is-dragging {
+  transform: translate(-50%, -50%) scale(1.08);
+  box-shadow:
+    var(--og-mac-knob-shadow),
+    0 0 0 var(--og-mac-ring-w) color-mix(in srgb, var(--og-accent) 24%, transparent);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-progress {
+  height: var(--og-mac-progress-h);
+  background: var(--og-mac-track);
+  box-shadow: var(--og-mac-inset-shadow);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-progress-fill {
+  box-shadow: inset 0 1px 0 var(--og-mac-rim-edge);
+}
+
+/* D. macOS 原生输入框 / 搜索框 / 下拉（Input / SearchBox / Select / 遗留 .input） */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(.og-input, .search-box, .input, .field input:not(.og-input-el), .field textarea:not(.og-input-el)) {
+  border-radius: var(--og-mac-control-radius);
+  background: var(--og-surface-1);
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow: var(--og-mac-inset-shadow);
+  transition:
+    border-color var(--og-dur-1) var(--og-mac-ease-apple),
+    box-shadow var(--og-dur-2) var(--og-mac-ease-apple),
+    background-color var(--og-dur-1) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) :is(.og-input, .search-box, .input, .field input:not(.og-input-el), .field textarea:not(.og-input-el)) {
+  background: var(--og-fill-surface);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(.og-input:focus-within, .og-input.is-focused, .search-box:focus-within, .input:focus, .field input:not(.og-input-el):focus, .field textarea:not(.og-input-el):focus) {
+  border-color: var(--og-accent);
+  background: var(--og-surface-1);
+  box-shadow: 0 0 0 var(--og-mac-ring-w) color-mix(in srgb, var(--og-accent) 24%, transparent);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) :is(.og-input:focus-within, .og-input.is-focused, .search-box:focus-within, .input:focus, .field input:not(.og-input-el):focus, .field textarea:not(.og-input-el):focus) {
+  background: var(--og-fill-reading);
+}
+
+/* E. macOS 原生勾选框 / 单选框（Checkbox / Radio） */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-check-box {
+  width: var(--og-mac-check-size);
+  height: var(--og-mac-check-size);
+  border-radius: var(--og-mac-check-radius);
+  border-color: var(--og-mac-rim-stroke);
+  background: var(--og-mac-field);
+  box-shadow: var(--og-mac-inset-shadow);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-check--radio .og-check-box {
+  border-radius: var(--og-radius-full);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(.og-check.is-checked, .og-check.is-indeterminate) .og-check-box {
+  background: var(--og-accent);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 var(--og-mac-rim-edge);
+}
+
+/* F. macOS 原生按钮微雕（Btn）：使用独立 scale 属性，绝不覆盖任何元素自带的 transform 定位 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-btn {
+  border-radius: var(--og-mac-control-radius);
+  transition:
+    background-color var(--og-dur-1) var(--og-mac-ease-apple),
+    border-color var(--og-dur-1) var(--og-mac-ease-apple),
+    color var(--og-dur-1) var(--og-mac-ease-apple),
+    box-shadow var(--og-dur-2) var(--og-mac-ease-apple),
+    scale var(--og-dur-1) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-btn:active {
+  scale: 0.98;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-btn--outline {
+  background: var(--og-surface-1);
+  border-color: var(--og-mac-rim-stroke);
+  box-shadow: var(--og-elev-1), inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-btn--outline:hover {
+  background: var(--og-surface-2);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .og-btn--outline {
+  background: var(--og-fill-surface);
+  border-color: var(--og-mac-rim-stroke);
+  box-shadow: var(--og-material-shadow);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .og-btn--outline:hover {
+  background: color-mix(in srgb, var(--og-surface-1) calc(var(--og-material-opacity) + 12%), transparent);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-btn--solid {
+  box-shadow: var(--og-elev-1), inset 0 1px 0 var(--og-mac-rim-edge);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-btn--tonal {
+  background: var(--og-mac-track);
+  border-color: var(--og-mac-rim-stroke);
+}
+
+/* ── ⑧ macOS 26 Tahoe 系统设置（红绿灯完整让位 + 实心/玻璃严格同源 + 原生全高左右分栏） ── */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-mask {
+  z-index: var(--og-z-overlay) !important;
+  padding: calc(var(--og-mac-stage-top) + var(--og-space-2)) var(--og-space-7) var(--og-space-6);
+  align-items: center;
+  justify-content: center;
+  background: var(--og-mac-scrim);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-mask.is-closing {
+  animation: og-scrim-out var(--og-dur-2) var(--og-mac-ease-apple) both;
+}
+
+/* 实心模式（neutral）：四个页签（我的名片/个人设置/插件/Harness）统一纯实底，
+   压过 workbench.css:425 (0,5,1) 将个人设置面板设透明的旧规则，绝不再出现黑灰透底顶栏。 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-panel,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-panel.is-desktop,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-panel.is-desktop:has(> .explorer-settings-body:not(.workbench-plugin-settings)) {
+  position: relative;
+  isolation: isolate;
+  width: min(var(--og-workbench-settings-w), calc(100vw - var(--og-space-9)));
+  height: min(calc(100dvh - var(--og-mac-stage-top) - var(--og-space-9)), 84dvh);
+  border-radius: var(--og-mac-sidebar-radius);
+  background: var(--og-surface-1);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow:
+    var(--og-mac-shadow-sidebar),
+    inset 0 1px 0 var(--og-mac-rim-top);
+  overflow: hidden;
+}
+
+/* 玻璃模式（glass：透彻/磨砂/深磨砂）：设置窗浮在页面内容之上，必须柔和虚化遮蔽底层页面文字（杜绝透字重影） */
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .settings-panel,
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .settings-panel.is-desktop,
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .settings-panel.is-desktop:has(> .explorer-settings-body:not(.workbench-plugin-settings)) {
+  background: color-mix(in srgb, var(--og-menu-fill) 78%, transparent);
+  -webkit-backdrop-filter: var(--og-mac-blur-sheet);
+  backdrop-filter: var(--og-mac-blur-sheet);
+}
+
+/* 原生 macOS 设置顶栏：有居中分段器时隐藏左角多余字标；实用模式保留左标题 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-head,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-panel.is-desktop .settings-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  min-height: var(--og-mac-settings-head-h);
+  height: var(--og-mac-settings-head-h);
+  padding: 0 var(--og-space-4);
+  background: var(--og-surface-1);
+  border-bottom: 1px solid var(--og-mac-rim-stroke);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .settings-head,
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .settings-panel.is-desktop .settings-head {
+  background: transparent;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-head:has(.settings-seg) .workbench-settings-brand {
+  display: none;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-head .settings-seg {
+  grid-column: 2;
+  justify-self: center;
+  border-radius: var(--og-radius-full);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-head .settings-seg-item {
+  border-radius: var(--og-radius-full);
+  padding: 0 var(--og-space-4);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-head > .og-iconbtn {
+  grid-column: 3;
+  justify-self: end;
+  margin-left: 0;
+  width: var(--og-ctl-h-sm);
+  height: var(--og-ctl-h-sm);
+  border-radius: var(--og-radius-full);
+  background: var(--og-mac-track);
+  border-color: var(--og-mac-rim-stroke);
+  box-shadow: inset 0 1px 0 var(--og-mac-rim-edge);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-head > .og-iconbtn:hover {
+  background: var(--og-mac-item-hover);
+}
+
+/* 原生 macOS 系统设置全高左右分栏：实心模式=苹果系统设置浅灰左轨+米白右画布+纯白分组卡；玻璃模式=通透毛玻璃分栏 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-settings-body:has(> .workbench-settings) {
+  overflow: hidden;
+  display: flex;
+  padding: 0;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .workbench-settings {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .workbench-settings-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  display: grid;
+  grid-template-columns: var(--og-mac-settings-rail-w) minmax(0, 1fr);
+  gap: 0;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .workbench-settings-nav,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-panel.is-desktop:has(> .explorer-settings-body:not(.workbench-plugin-settings)) .workbench-settings-nav {
+  position: static;
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--og-space-3);
+  background: var(--og-surface-3);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-right: 1px solid var(--og-mac-rim-stroke);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .workbench-settings-nav,
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .settings-panel.is-desktop:has(> .explorer-settings-body:not(.workbench-plugin-settings)) .workbench-settings-nav {
+  background: color-mix(in srgb, var(--og-surface-2) 24%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .workbench-settings-nav button {
+  border-radius: var(--og-mac-sidebar-item-radius);
+  min-height: var(--og-mac-sidebar-item-h);
+  height: var(--og-mac-sidebar-item-h);
+  padding-inline: var(--og-space-3);
+  transition:
+    background-color var(--og-dur-1) var(--og-mac-ease-apple),
+    color var(--og-dur-1) var(--og-mac-ease-apple),
+    box-shadow var(--og-dur-1) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .workbench-settings-nav button:hover {
+  background: var(--og-mac-item-hover);
+  color: var(--og-content-1);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .workbench-settings-nav button.is-active,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .workbench-settings-nav button.is-active:hover,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-panel.is-desktop:has(> .explorer-settings-body:not(.workbench-plugin-settings)) .workbench-settings-nav button.is-active,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-panel.is-desktop:has(> .explorer-settings-body:not(.workbench-plugin-settings)) .workbench-settings-nav button.is-active:hover {
+  background: var(--og-mac-item-active);
+  color: var(--og-content-1);
+  box-shadow:
+    var(--og-mac-shadow-item),
+    inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .workbench-settings-nav button.is-active svg {
+  color: var(--og-accent);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .workbench-settings-content,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-panel.is-desktop:has(> .explorer-settings-body:not(.workbench-plugin-settings)) .workbench-settings-content {
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--og-space-5) var(--og-space-6) var(--og-space-7);
+  background: var(--og-surface-2);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .workbench-settings-content,
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .settings-panel.is-desktop:has(> .explorer-settings-body:not(.workbench-plugin-settings)) .workbench-settings-content {
+  background: transparent;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .workbench-settings-title {
+  margin-bottom: var(--og-space-4);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .workbench-settings-title h2 {
+  font-size: var(--og-text-title);
+  line-height: var(--og-text-title-lh);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .explorer-settings-body.workbench-plugin-settings {
+  padding: var(--og-space-5) var(--og-space-6) var(--og-space-7);
+  background: var(--og-surface-2);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .explorer-settings-body.workbench-plugin-settings {
+  background: transparent;
+}
+
+/* macOS 系统设置分组卡片：实心=纯白浮雕圆角卡；玻璃=对齐 dev3 --og-fill-surface 通透玻璃卡 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-settings,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .settings-panel.is-desktop:has(> .explorer-settings-body:not(.workbench-plugin-settings)) .workbench-settings-content :is(.og-card, .og-settings) {
+  border-radius: var(--og-mac-card-radius);
+  background: var(--og-surface-1);
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow: var(--og-elev-1);
+  overflow: hidden;
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .og-settings,
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .settings-panel.is-desktop:has(> .explorer-settings-body:not(.workbench-plugin-settings)) .workbench-settings-content :is(.og-card, .og-settings) {
+  background: var(--og-fill-surface);
+  box-shadow:
+    var(--og-mac-shadow-card),
+    inset 0 1px 0 var(--og-mac-rim-edge);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-settings-row {
+  padding: var(--og-space-3) var(--og-space-4);
+  min-height: var(--og-row-h);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-settings-row + .og-settings-row {
+  border-top: 1px solid var(--og-mac-rim-stroke);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-settings-row-control {
+  margin-left: auto;
+  justify-content: flex-end;
+}
+
+/* ── ⑨ 映匣 × Apple Music 卡片、待办组件、浮层、横幅与页面精修 ── */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(h1, .og-pagehead-title, .page-head-title, .workbench-settings-title h2) {
+  font-family: var(--og-mac-font-display);
+  letter-spacing: var(--og-mac-tracking-hero);
+  font-weight: var(--og-weight-bold);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(.home-clock, .sched-time, .og-stat-value, .og-badge, time) {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 普通内容卡片（严禁对 .hw-card / .og-card 挂 transform 过渡或 hover transform，
+   以免打断待办滚筒 60fps 拖拽物理与画布组件位移；同时保护 .free-item 内嵌卡不叠双层阴影，
+   并约束卡内图片不溢出卡片边框（如图书馆座位分布图）） */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(.og-card, .home-card, .learn-course-card) {
+  border-radius: var(--og-mac-card-radius);
+  border-color: var(--og-mac-rim-stroke);
+  box-shadow:
+    var(--og-mac-shadow-card),
+    inset 0 1px 0 var(--og-mac-rim-edge);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-card .og-card-body,
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-card .og-surface {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-surface img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .free-item :is(.wg-card, .og-card, .home-card) {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* 课程卡轻抬：用独立 translate 属性，绝不覆盖任何 transform */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .learn-course-card {
+  transition:
+    translate var(--og-dur-2) var(--og-mac-ease-apple),
+    box-shadow var(--og-dur-2) var(--og-mac-ease-apple),
+    border-color var(--og-dur-2) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .learn-course-card:hover {
+  translate: 0 calc(var(--og-geo-xs) * -1);
+  box-shadow:
+    var(--og-mac-shadow-pill),
+    inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+/* 待办卡片流（Tasks 页 & 首页待办组件）：零 transform 干扰、丝滑 60fps 滚轮/拖拽 + 玻璃投射修复 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .hw-card {
+  border-radius: var(--og-mac-card-radius);
+  border-color: var(--og-mac-rim-stroke);
+  box-shadow:
+    var(--og-mac-shadow-card),
+    inset 0 1px 0 var(--og-mac-rim-edge);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .hw-card.is-cur {
+  box-shadow:
+    var(--og-mac-shadow-pill),
+    inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+/* 首页待办组件在玻璃皮肤下同步解除遮罩隔离，确保每张待办卡真实投射背景壁纸/玻璃 */
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .homework-carousel-widget .hw-carousel {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .homework-carousel-widget .hw-card {
+  opacity: 1;
+  background: var(--og-fill-surface);
+  -webkit-backdrop-filter: var(--og-surface-blur);
+  backdrop-filter: var(--og-surface-blur);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .homework-carousel-widget .hw-card > * {
+  opacity: var(--hw-alpha, 1);
+}
+
+/* 数据表格（.data-table）在玻璃卡片内保持原生 macOS 平齐通栏细分隔线，彻底消除 material-surfaces.css
+   给每行首末单元格加半圆气泡导致的锯齿状"波浪条目边缘" */
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .data-table tbody td {
+  background: transparent;
+  border-bottom: 1px solid var(--og-mac-rim-stroke);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .data-table tbody tr:last-child td {
+  border-bottom-color: transparent;
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .data-table tbody td:first-child,
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .data-table tbody td:last-child {
+  border-radius: 0;
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .data-table tbody tr:hover td {
+  background: var(--og-mac-item-hover);
+}
+
+/* 列表行与芯片：圆角柔和状态层 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-row {
+  border-radius: var(--og-mac-sidebar-item-radius);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-chip {
+  background: var(--og-mac-track);
+  border-color: var(--og-mac-rim-stroke);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .og-chip:not(.is-selected) {
+  background: var(--og-fill-surface);
+  border-color: var(--og-mac-rim-stroke);
+  -webkit-backdrop-filter: var(--og-surface-blur);
+  backdrop-filter: var(--og-surface-blur);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-chip.is-selected {
+  background: var(--og-mac-thumb);
+  color: var(--og-content-1);
+  box-shadow: var(--og-mac-shadow-item), inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+/* 状态横幅（Banner）：实心模式无多余模糊，玻璃模式严格对齐 dev3 --og-surface-blur */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-banner {
+  border-radius: var(--og-mac-card-radius);
+  box-shadow: inset 0 1px 0 var(--og-mac-rim-edge);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .og-banner {
+  -webkit-backdrop-filter: var(--og-surface-blur);
+  backdrop-filter: var(--og-surface-blur);
+}
+
+/* 全部模态窗、下拉菜单、右键菜单、抽屉与弹窗：实心模式=干净实底，玻璃模式=真液态玻璃 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-scrim {
+  padding: calc(var(--og-mac-stage-top) + var(--og-space-2)) var(--og-space-6) var(--og-space-6);
+  background: var(--og-mac-scrim);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-scrim:not(.is-closing),
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-panel:not(.is-closing),
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-float:not(.is-closing),
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-select-pop:not(.is-closing) {
+  /* WebKit 下入场动画用 backwards 而非 both：动画结束后立刻释放合成动画态，防止 CABackdropLayer 偏移与模糊失真 */
+  animation-fill-mode: backwards;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(
+  .ex-sheet,
+  .dock-panel,
+  .ex-ctxmenu,
+  .explorer-ctxmenu,
+  .wall-lib-picker-card,
+  .og-panel,
+  .og-float,
+  .og-select-pop,
+  .ws-create-mask > [role="dialog"]
+) {
+  isolation: isolate;
+  border-radius: var(--og-mac-sidebar-radius);
+  background: var(--og-menu-fill);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow:
+    var(--og-mac-shadow-sidebar),
+    inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) :is(
+  .ex-sheet,
+  .dock-panel,
+  .ex-ctxmenu,
+  .explorer-ctxmenu,
+  .wall-lib-picker-card,
+  .og-panel,
+  .og-float,
+  .og-select-pop,
+  .ws-create-mask > [role="dialog"]
+) {
+  background: color-mix(in srgb, var(--og-menu-fill) 78%, transparent) !important;
+  -webkit-backdrop-filter: var(--og-mac-blur-sheet) !important;
+  backdrop-filter: var(--og-mac-blur-sheet) !important;
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .dock-panel :is(.dock-head, .ohx-searchpane) {
+  background: transparent;
+}
+
+/* 暂存箱弹窗（.vault-manager）：实心与玻璃各自材质统一，零顶栏透黑/正文发白割裂 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .og-scrim:has(> .vault-manager) {
+  padding: calc(var(--og-mac-stage-top) + var(--og-space-2)) var(--og-space-6) var(--og-space-6);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .vault-manager > .og-panel-head {
+  padding: var(--og-space-3) var(--og-space-5);
+  background: var(--og-surface-1);
+  border-bottom-color: var(--og-mac-rim-stroke);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .vault-manager > .og-panel-head {
+  background: transparent;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .vault-manager > .og-panel-head > .og-panel-close {
+  width: var(--og-ctl-h-sm);
+  height: var(--og-ctl-h-sm);
+  border-radius: var(--og-radius-full);
+  background: var(--og-mac-track);
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow: inset 0 1px 0 var(--og-mac-rim-edge);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .vault-manager > .og-panel-head > .og-panel-close:hover {
+  background: var(--og-mac-item-hover);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .vault-manager > .og-panel-foot {
+  background: var(--og-surface-1);
+  border-top-color: var(--og-mac-rim-stroke);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .vault-manager > .og-panel-foot {
+  background: transparent;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .vault-manager .vault-workspace {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .vault-manager .vault-collections {
+  background: var(--og-surface-3);
+  border-right-color: var(--og-mac-rim-stroke);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .vault-manager .vault-collections {
+  background: color-mix(in srgb, var(--og-surface-2) 24%, transparent);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .vault-manager .vault-workspace-main {
+  background: var(--og-surface-1);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .vault-manager .vault-workspace-main {
+  background: transparent;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .vault-manager .vault-collection.is-selected {
+  background: var(--og-mac-item-active);
+  box-shadow:
+    var(--og-mac-shadow-item),
+    inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(.og-menu-item, .og-select-opt, .ex-ctxmenu-item, .explorer-ctxmenu-item) {
+  border-radius: var(--og-mac-control-radius);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(.og-menu-item:hover, .og-select-opt:hover, .ex-ctxmenu-item:hover, .explorer-ctxmenu-item:hover) {
+  background: var(--og-mac-item-hover);
+}
+
+/* ── ⑩ 原生 macOS 浮层小窗：标签页管理（TabDrawer）· OneGO 管理（OneGoSheet）· 暂存箱入口与菜单 ── */
+
+/* 原生 NSPopover 语义：点击外部透明收起，不压暗整窗 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet-mask {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* 标签页 & OneGO 锚定浮层：清零 workbench.css 外层 padding 杜绝双重留白，紧致原生 macOS 浮层比例 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop {
+  width: var(--og-mac-popover-w);
+  max-width: calc(100vw - var(--og-space-8));
+  padding: 0;
+  border-radius: var(--og-mac-card-radius);
+  animation-fill-mode: backwards;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop[data-mac-pop="sidebar"] {
+  transform-origin: top left;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop[data-mac-pop="toolbar-right"] {
+  transform-origin: top right;
+}
+
+/* macOS 侧栏已统一收纳标签页，标签页管理弹层内不再展示无效的横排/竖排切换条 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-tabdrawer > .ex-seg-row {
+  display: none;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop > .ex-sheet-head {
+  height: var(--og-mac-popover-head-h);
+  min-height: var(--og-mac-popover-head-h);
+  padding: 0 var(--og-space-4);
+  gap: var(--og-space-2);
+  font-size: var(--og-text-body);
+  font-weight: var(--og-weight-semibold);
+  letter-spacing: var(--og-tracking-title);
+  border-bottom: 1px solid var(--og-mac-rim-stroke);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop > .ex-sheet-head > .og-btn {
+  height: var(--og-ctl-h-sm);
+  min-height: var(--og-ctl-h-sm);
+  padding: 0 var(--og-space-2);
+  border-radius: var(--og-radius-full);
+  font-size: var(--og-text-label);
+  color: var(--og-content-2);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop > .ex-sheet-head > .og-btn:hover {
+  background: var(--og-mac-item-hover);
+  color: var(--og-content-1);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop > .ex-seg-row {
+  padding: var(--og-space-3) var(--og-space-3) 0;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .segmented.ex-seg {
+  display: flex;
+  padding: var(--og-mac-seg-pad);
+  gap: var(--og-space-0);
+  border-radius: var(--og-mac-seg-radius);
+  background: var(--og-mac-track);
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow: var(--og-mac-inset-shadow);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .segmented.ex-seg > button {
+  height: var(--og-mac-seg-h);
+  min-height: var(--og-mac-seg-h);
+  border: 0;
+  border-radius: calc(var(--og-mac-seg-radius) - var(--og-mac-seg-pad));
+  background: transparent;
+  color: var(--og-content-2);
+  font-size: var(--og-text-label);
+  font-weight: var(--og-weight-medium);
+  cursor: pointer;
+  transition:
+    background-color var(--og-dur-1) var(--og-mac-ease-apple),
+    color var(--og-dur-1) var(--og-mac-ease-apple),
+    box-shadow var(--og-dur-1) var(--og-mac-ease-apple);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .segmented.ex-seg > button:hover {
+  color: var(--og-content-1);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .segmented.ex-seg > button.is-active {
+  background: var(--og-mac-thumb);
+  color: var(--og-content-1);
+  font-weight: var(--og-weight-semibold);
+  box-shadow:
+    var(--og-mac-shadow-item),
+    inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop > .ex-sheet-body {
+  padding: var(--og-space-3) var(--og-space-3) var(--og-space-4);
+  gap: var(--og-space-2);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .ex-sheet-search {
+  padding: 0 0 var(--og-space-1);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .ex-sec-head {
+  align-items: center;
+  margin: var(--og-space-2) 0 var(--og-space-1);
+  padding: 0 var(--og-space-2);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .ex-sec-head b {
+  font-size: var(--og-mac-text-section);
+  font-weight: var(--og-weight-semibold);
+  letter-spacing: var(--og-mac-tracking-micro);
+  color: var(--og-content-3);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .ex-sec-head .og-btn {
+  height: var(--og-space-6);
+  min-height: var(--og-space-6);
+  padding: 0 var(--og-space-2);
+  font-size: var(--og-text-micro);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .ex-group-head {
+  margin: var(--og-space-2) 0 var(--og-space-1);
+  padding: 0 var(--og-space-2);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .ex-group-name {
+  font-size: var(--og-mac-text-section);
+  color: var(--og-content-3);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .ex-group-count {
+  border-radius: var(--og-radius-full);
+  background: var(--og-mac-track);
+  color: var(--og-content-3);
+  font-variant-numeric: tabular-nums;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .ex-row {
+  padding: var(--og-space-2) var(--og-space-2);
+  border-radius: var(--og-mac-sidebar-item-radius);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .ex-row:hover {
+  background: var(--og-mac-item-hover);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .ex-row.is-active {
+  background: var(--og-mac-item-active);
+  box-shadow:
+    var(--og-mac-shadow-item),
+    inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .ex-row-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--og-space-1);
+  border-radius: var(--og-mac-sidebar-item-radius);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .ex-row-actions .og-btn {
+  height: var(--og-space-6);
+  min-height: var(--og-space-6);
+  padding: 0 var(--og-space-2);
+  font-size: var(--og-text-micro);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .ex-mini {
+  border-radius: var(--og-radius-full);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .ex-mini:hover {
+  background: var(--og-mac-item-hover);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop .ex-newrow {
+  align-items: center;
+  gap: var(--og-space-2);
+  margin: var(--og-space-1) 0 var(--og-space-2);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop > .ex-sheet-foot {
+  padding: var(--og-space-2) var(--og-space-3);
+  border-top: 1px solid var(--og-mac-rim-stroke);
+  background: var(--og-surface-2);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .ex-sheet.ex-pop > .ex-sheet-foot {
+  background: color-mix(in srgb, var(--og-surface-2) 22%, transparent);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .ex-sheet.ex-pop > .ex-sheet-foot .og-btn {
+  height: var(--og-ctl-h-sm);
+  min-height: var(--og-ctl-h-sm);
+  font-size: var(--og-text-label);
+}
+
+/* 暂存箱悬浮胶囊、悬停提示条与右键位置菜单：紧凑精致、默认贴右下角与刷新钮对齐、严格区分实心/玻璃 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) {
+  --og-vault-anchor-w: var(--og-mac-vault-w);
+  --og-vault-anchor-h: var(--og-mac-vault-h);
+  --og-vault-anchor-gap: var(--og-mac-vault-gap);
+  --og-vault-menu-w: var(--og-mac-vault-menu-w);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .vault-anchor .vault-box-count {
+  min-width: var(--og-space-5);
+  height: var(--og-space-5);
+  background: var(--og-mac-track);
+  color: var(--og-content-2);
+  font-weight: var(--og-weight-semibold);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .vault-anchor .vault-box-label {
+  padding: var(--og-space-1) var(--og-space-2);
+  border-radius: var(--og-radius-md);
+  background: var(--og-surface-1);
+  color: var(--og-content-1);
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow: var(--og-mac-shadow-pill);
+  font-size: var(--og-text-micro);
+  font-weight: var(--og-weight-medium);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .vault-anchor .vault-box-label {
+  background: var(--og-fill-overlay);
+  -webkit-backdrop-filter: var(--og-overlay-blur);
+  backdrop-filter: var(--og-overlay-blur);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .vault-anchor-menu {
+  padding: var(--og-space-1);
+  gap: var(--og-space-0);
+  border-radius: var(--og-radius-lg);
+  background: var(--og-menu-fill);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid var(--og-mac-rim-stroke);
+  box-shadow:
+    var(--og-mac-shadow-sidebar),
+    inset 0 1px 0 var(--og-mac-rim-top);
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) .vault-anchor-menu {
+  background: var(--og-fill-overlay);
+  -webkit-backdrop-filter: var(--og-overlay-blur);
+  backdrop-filter: var(--og-overlay-blur);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .vault-anchor-menu p {
+  padding: var(--og-space-1) var(--og-space-2) var(--og-space-2);
+  margin-bottom: var(--og-space-1);
+  border-bottom: 1px solid var(--og-mac-rim-stroke);
+  color: var(--og-content-3);
+  font-size: var(--og-text-micro);
+  line-height: 1.4;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .vault-anchor-menu .og-btn {
+  width: 100%;
+  justify-content: flex-start;
+  height: var(--og-ctl-h-sm);
+  min-height: var(--og-ctl-h-sm);
+  padding: 0 var(--og-space-2);
+  border-radius: var(--og-mac-control-radius);
+  font-size: var(--og-text-label);
+  font-weight: var(--og-weight-medium);
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) .vault-anchor-menu .og-btn:hover {
+  background: var(--og-mac-item-hover);
+}
+
+/* 浮动小控件：实心=干净浮雕纯底，玻璃=真液态玻璃 */
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(
+  .vault-anchor .vault-box-button,
+  .hard-refresh-fab,
+  .schedule-dock .og-btn
+) {
+  background: var(--og-surface-1) !important;
+  color: var(--og-content-1);
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: 1px solid var(--og-mac-rim-stroke) !important;
+  border-radius: var(--og-radius-full) !important;
+  box-shadow:
+    var(--og-mac-shadow-pill),
+    inset 0 1px 0 var(--og-mac-rim-top) !important;
+}
+
+html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(
+  .vault-anchor .vault-box-button:hover,
+  .hard-refresh-fab:hover,
+  .schedule-dock .og-btn:hover
+) {
+  background: var(--og-surface-2) !important;
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) :is(
+  .vault-anchor .vault-box-button,
+  .hard-refresh-fab,
+  .schedule-dock .og-btn
+) {
+  background: var(--og-fill-surface) !important;
+  -webkit-backdrop-filter: var(--og-surface-blur) !important;
+  backdrop-filter: var(--og-surface-blur) !important;
+}
+
+html:root[data-mac-shell="tahoe"][data-og-skin="glass"]:not(.is-phone) :is(
+  .vault-anchor .vault-box-button:hover,
+  .hard-refresh-fab:hover,
+  .schedule-dock .og-btn:hover
+) {
+  background: color-mix(in srgb, var(--og-surface-1) calc(var(--og-material-opacity) + 12%), transparent) !important;
+}
+
+/* 原生/计算液态玻璃引擎（macOS AppKit / Android AGSL / Windows WebGL2）接管全部已登记卡片、
+   页头、分段栏、通知条与浮动胶囊（宽屏桌面 + 紧凑竖屏四端通用）：
+   彻底撤掉 WebView 内假 CSS 磨砂（backdrop-filter）与白雾底板，让真液态玻璃无损穿透！ */
+html:root[data-glass-native="1"][data-og-skin="glass"] :is(
+  .vault-anchor .vault-box-button,
+  .vault-anchor .vault-box-button:hover,
+  .hard-refresh-fab,
+  .hard-refresh-fab:hover,
+  [data-mac-native-glass-card="1"],
+  [data-mac-native-glass-card="1"]:hover
+) {
+  background: transparent !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* 已入驻真液态玻璃的容器内部控件不再各自重开第二层 CSS backdrop-filter 磨砂（如页头内刷新按钮） */
+html:root[data-glass-native="1"][data-og-skin="glass"] [data-mac-native-glass-card="1"] :is(
+  .og-btn--outline,
+  .task-entry,
+  .search-box,
+  .og-chip:not(.is-selected),
+  .segmented,
+  .seg-track
+) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* 待办筛选外层宿主 .hw-filter-select 只管占位，绝不画第二层直角磨砂方框（材质全交内层 .og-input） */
+html:root[data-liquid-shell][data-og-skin="glass"] .tasks-body .hw-filter-select {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* 首页待办内嵌子卡不重复叠 CSS backdrop-filter 磨砂 */
+html:root[data-glass-native="1"][data-og-skin="glass"] .homework-carousel-widget .hw-card {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* ── ⑪ 跨平台真 Liquid Glass 完整语义色阶切换（macOS 横/竖 × Android AGSL × Windows WebGL2 原子统一） ──
+   - 玻璃（clear, 0% 泛白）与雾面（rich, 轻雾）直接透出壁纸：
+     暗壁纸 → 整套完整深色语义色阶（surface/fill/composer/content/line/action/accent/segment/error/warning/success/info + 全部兼容别名）；
+     亮壁纸 → 整套完整浅色语义色阶；
+   - 浮在页面之上的轻量弹层（OH 聊天窗 / 下拉 / 标签页 / OneGO / 右键菜单）同步吃同一套完整深色玻璃令牌；
+   - 浅色主题下的设置窗与暂存箱还原完整浅色系统设置面板令牌。 */
+
+/* A. 暗壁纸 × 水晶玻璃 / 轻雾玻璃：完整深色语义令牌 + 暗透水晶玻璃回落面 */
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"],
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]):has(.explorer-shell[data-wallpaper-lum="dark"]) :is(
+  .og-select-pop,
+  .dock-panel,
+  .ex-sheet,
+  .ex-sheet.ex-pop,
+  .board-viewport-tools,
+  .vault-anchor,
+  .ex-ctxmenu,
+  .explorer-ctxmenu,
+  .vault-anchor-menu,
+  .og-float
+) {
+  --og-surface-0: var(--og-ref-neutral-950);
+  --og-surface-1: var(--og-ref-neutral-900);
+  --og-surface-2: var(--og-ref-dark-surface-2);
+  --og-surface-3: var(--og-ref-dark-surface-3);
+  --og-surface-4: var(--og-ref-dark-surface-4);
+  --og-surface-overlay: var(--og-ref-dark-surface-overlay);
+  --og-surface-inverse: var(--og-ref-neutral-100);
+  --og-composer-fill: color-mix(in srgb, var(--og-ref-ink-0) 14%, transparent);
+  --og-input-fill: color-mix(in srgb, var(--og-ref-ink-0) 12%, transparent);
+  --og-menu-fill: var(--og-ref-dark-surface-overlay);
+  --og-fill-surface: color-mix(in srgb, var(--og-ref-neutral-950) 40%, transparent);
+  --og-fill-reading: color-mix(in srgb, var(--og-ref-neutral-950) 54%, transparent);
+  --og-fill-overlay: color-mix(in srgb, var(--og-ref-neutral-950) 68%, transparent);
+  --og-card-fill: var(--og-fill-surface);
+  --og-content-1: var(--og-ref-contrast-ink-light);
+  --og-content-2: var(--og-ref-light-content-inverse-2);
+  --og-content-3: color-mix(in srgb, var(--og-ref-ink-0) 68%, transparent);
+  --og-content-disabled: color-mix(in srgb, var(--og-ref-ink-0) 48%, transparent);
+  --og-content-inverse: var(--og-ref-neutral-950);
+  --og-content-inverse-2: var(--og-ref-dark-content-inverse-2);
+  --og-action: var(--og-ref-dark-action);
+  --og-action-hover: var(--og-ref-dark-action-hover);
+  --og-action-on: var(--og-ref-neutral-950);
+  --og-accent: var(--og-ref-dark-action);
+  --og-accent-strong: var(--og-ref-dark-action-hover);
+  --og-accent-soft: color-mix(in srgb, var(--og-ref-ink-0) 16%, transparent);
+  --og-accent-soft-line: color-mix(in srgb, var(--og-ref-ink-0) 28%, transparent);
+  --og-accent-on: var(--og-ref-neutral-950);
+  --og-accent-quiet: var(--og-content-1);
+  --og-segment-track: color-mix(in srgb, var(--og-ref-ink-0) 12%, transparent);
+  --og-segment-line: color-mix(in srgb, var(--og-ref-ink-0) 22%, transparent);
+  --og-segment-active: color-mix(in srgb, var(--og-ref-ink-0) 26%, transparent);
+  --og-segment-active-ink: var(--og-ref-contrast-ink-light);
+  --og-selection-fill: color-mix(in srgb, var(--og-ref-ink-0) 20%, transparent);
+  --og-selection-ink: var(--og-ref-contrast-ink-light);
+  --og-selected: var(--og-selection-fill);
+  --og-line-1: color-mix(in srgb, var(--og-ref-ink-0) 16%, transparent);
+  --og-line-2: color-mix(in srgb, var(--og-ref-ink-0) 26%, transparent);
+  --og-line-3: color-mix(in srgb, var(--og-ref-ink-0) 38%, transparent);
+  --og-mac-rim-stroke: color-mix(in srgb, var(--og-ref-ink-0) 22%, transparent);
+  --og-mac-rim-top: color-mix(in srgb, var(--og-ref-ink-0) 40%, transparent);
+  --og-mac-rim-edge: color-mix(in srgb, var(--og-ref-ink-0) 16%, transparent);
+  --og-mac-item-hover: color-mix(in srgb, var(--og-ref-ink-0) 14%, transparent);
+  --og-mac-item-active: color-mix(in srgb, var(--og-ref-ink-0) 22%, transparent);
+  --og-mac-track: color-mix(in srgb, var(--og-ref-ink-0) 14%, transparent);
+  --og-mac-thumb: color-mix(in srgb, var(--og-ref-ink-0) 26%, transparent);
+  --og-hover: color-mix(in srgb, var(--og-ref-ink-0) 14%, transparent);
+  --og-press: color-mix(in srgb, var(--og-ref-ink-0) 22%, transparent);
+  --og-error: var(--og-ref-dark-error);
+  --og-error-soft: color-mix(in srgb, var(--og-ref-dark-error) 18%, transparent);
+  --og-error-line: var(--og-ref-dark-error-line);
+  --og-error-on: var(--og-ref-dark-error-on);
+  --og-warning: var(--og-ref-dark-warning);
+  --og-warning-soft: color-mix(in srgb, var(--og-ref-dark-warning) 18%, transparent);
+  --og-warning-line: var(--og-ref-dark-warning-line);
+  --og-warning-on: var(--og-ref-dark-warning-on);
+  --og-success: var(--og-ref-dark-success);
+  --og-success-soft: color-mix(in srgb, var(--og-ref-dark-success) 18%, transparent);
+  --og-success-line: var(--og-ref-dark-success-line);
+  --og-success-on: var(--og-ref-dark-success-on);
+  --og-info: var(--og-ref-dark-info);
+  --og-info-soft: color-mix(in srgb, var(--og-ref-dark-info) 18%, transparent);
+  --og-info-line: var(--og-ref-dark-info-line);
+  --og-info-on: var(--og-ref-dark-info-on);
+  --og-skeleton: var(--og-ref-dark-skeleton);
+  --og-skeleton-shine: var(--og-ref-dark-skeleton-shine);
+
+  /* 同步重绑全部历史兼容别名（防止浅色主题在 :root 已解析的浅色别名透进暗色水晶玻璃） */
+  --bg: var(--og-surface-0);
+  --bg-soft: var(--og-surface-2);
+  --surface: var(--og-surface-1);
+  --surface-2: var(--og-surface-2);
+  --surface-3: var(--og-surface-3);
+  --surface-4: var(--og-surface-4);
+  --card: var(--og-surface-1);
+  --panel: var(--og-surface-1);
+  --text-1: var(--og-content-1);
+  --text-2: var(--og-content-2);
+  --text-3: var(--og-content-3);
+  --text-dim: var(--og-content-3);
+  --border: var(--og-line-2);
+  --border-soft: var(--og-line-1);
+  --border-strong: var(--og-line-3);
+  --outline: var(--og-line-2);
+  --glass-border: var(--og-line-2);
+  --primary: var(--og-accent);
+  --primary-hover: var(--og-accent-strong);
+  --on-primary: var(--og-accent-on);
+  --accent: var(--og-accent);
+  --accent-strong: var(--og-accent-strong);
+  --accent-soft: var(--og-accent-soft);
+  --accent-border: var(--og-accent-soft-line);
+  --accent-quiet: var(--og-accent-quiet);
+  --red: var(--og-error);
+  --red-soft: var(--og-error-soft);
+  --amber: var(--og-warning);
+  --amber-soft: var(--og-warning-soft);
+  --green: var(--og-success);
+  --green-soft: var(--og-success-soft);
+  --blue: var(--og-info);
+  --blue-soft: var(--og-info-soft);
+  --hover: var(--og-hover);
+  --active: var(--og-press);
+  --selected: var(--og-selected);
+  --md-sys-color-surface: var(--og-surface-0);
+  --md-sys-color-surface-container-lowest: var(--og-surface-1);
+  --md-sys-color-surface-container-low: var(--og-surface-2);
+  --md-sys-color-surface-container: var(--og-surface-3);
+  --md-sys-color-surface-container-high: var(--og-surface-4);
+  --md-sys-color-on-surface: var(--og-content-1);
+  --md-sys-color-on-surface-variant: var(--og-content-2);
+  --md-sys-color-outline: var(--og-content-3);
+  --md-sys-color-outline-variant: var(--og-line-1);
+  --md-sys-color-outline-soft: var(--og-line-1);
+  --md-sys-color-outline-strong: var(--og-line-2);
+  --md-sys-color-primary: var(--og-accent);
+  --md-sys-color-on-primary: var(--og-accent-on);
+  --md-sys-color-secondary: var(--og-accent-quiet);
+  --md-sys-color-secondary-container: var(--og-accent-soft);
+  --md-sys-color-error: var(--og-error);
+  --md-sys-color-error-container: var(--og-error-soft);
+  --dsw-alias-bg-base: var(--og-surface-0);
+  --dsw-alias-bg-layer-1: var(--og-surface-1);
+  --dsw-alias-bg-layer-2: var(--og-surface-2);
+  --dsw-alias-bg-overlay: var(--og-surface-overlay);
+  --dsw-alias-label-primary: var(--og-content-1);
+  --dsw-alias-label-secondary: var(--og-content-2);
+  --dsw-alias-label-tertiary: var(--og-content-3);
+  color: var(--og-content-1);
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] {
+  text-shadow: 0 1px var(--og-geo-xs) color-mix(in srgb, var(--og-ref-ink-1000) 32%, transparent);
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] :is(
+  .mac-sidebar .mac-nav-item.is-active,
+  .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-tab.is-active
+) {
+  background: color-mix(in srgb, var(--og-ref-ink-0) 22%, transparent) !important;
+  color: var(--og-ref-contrast-ink-light);
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] :is(
+  .mac-sidebar .mac-nav-item.is-active > .og-btn-icon:first-child,
+  .mac-sidebar .ex-tabstrip.is-mac-sidebar .ex-tab.is-active .ex-tab-glyph
+) {
+  color: var(--og-ref-contrast-ink-light);
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] :is(
+  .homework-carousel-widget .hw-card,
+  .og-input,
+  .search-box,
+  .input,
+  .field input:not(.og-input-el),
+  .field textarea:not(.og-input-el),
+  .og-btn--outline,
+  .og-chip:not(.is-selected),
+  .stat-icon
+) {
+  background: color-mix(in srgb, var(--og-ref-ink-0) 14%, transparent);
+  border-color: color-mix(in srgb, var(--og-ref-ink-0) 24%, transparent);
+  color: var(--og-ref-contrast-ink-light);
+}
+
+/* 待办滚筒 .hw-card 留在 WebView 内遵循 overflow:hidden 与边缘渐隐，在暗壁纸水晶玻璃下保持通透暗晶质感 */
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] .tasks-body .hw-card {
+  background: color-mix(in srgb, var(--og-ref-neutral-950) 48%, transparent);
+  border-color: color-mix(in srgb, var(--og-ref-ink-0) 24%, transparent);
+  box-shadow:
+    var(--og-mac-shadow-card),
+    inset 0 1px 0 color-mix(in srgb, var(--og-ref-ink-0) 28%, transparent);
+  -webkit-backdrop-filter: var(--og-surface-blur);
+  backdrop-filter: var(--og-surface-blur);
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] .tasks-body .hw-card.is-cur {
+  background: color-mix(in srgb, var(--og-ref-neutral-950) 56%, transparent);
+  border-color: color-mix(in srgb, var(--og-ref-ink-0) 32%, transparent);
+  box-shadow:
+    var(--og-mac-shadow-pill),
+    inset 0 1px 0 color-mix(in srgb, var(--og-ref-ink-0) 36%, transparent);
+}
+
+/* 暗壁纸水晶玻璃下的语义图标方块、状态小胶囊与代码片段 */
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] .stat-icon.red {
+  background: color-mix(in srgb, var(--og-error) 24%, transparent);
+  color: var(--og-error);
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] .stat-icon.amber {
+  background: color-mix(in srgb, var(--og-warning) 24%, transparent);
+  color: var(--og-warning);
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] .stat-icon.green {
+  background: color-mix(in srgb, var(--og-success) 24%, transparent);
+  color: var(--og-success);
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] .task-tag {
+  background: color-mix(in srgb, var(--og-ref-ink-0) 16%, transparent);
+  color: var(--og-ref-contrast-ink-light);
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] .task-tag-red {
+  background: var(--og-error-soft);
+  color: var(--og-error);
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] .task-tag-ok {
+  background: var(--og-success-soft);
+  color: var(--og-success);
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] :is(
+  .gitlab-md code,
+  .gitlab-md pre,
+  .dock-md code,
+  .dock-md pre,
+  .thubook-body code,
+  .thubook-body pre,
+  .rich code,
+  .rich pre,
+  .plg-code,
+  .vault-exchange-code,
+  .explorer-content code,
+  .explorer-content pre,
+  .explorer-content kbd
+) {
+  background: color-mix(in srgb, var(--og-ref-ink-0) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--og-ref-ink-0) 20%, transparent);
+  color: var(--og-ref-contrast-ink-light);
+  text-shadow: none;
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] pre code {
+  background: transparent;
+  border: 0;
+}
+
+/* 暗壁纸水晶/雾面玻璃下，从页面锚出的轻量浮层（Select 下拉、OH 聊天/搜索窗、标签页/OneGO 弹层、右键菜单）
+   底面用高可读暗透液态玻璃，底栏与内部控件通透统一（零刺眼白条/白底气泡/白字压淡黄横幅） */
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]):has(.explorer-shell[data-wallpaper-lum="dark"]) :is(
+  .og-select-pop,
+  .dock-panel,
+  .ex-sheet,
+  .ex-sheet.ex-pop,
+  .ex-ctxmenu,
+  .explorer-ctxmenu,
+  .vault-anchor-menu,
+  .og-float
+) {
+  background: color-mix(in srgb, var(--og-ref-neutral-950) 78%, transparent) !important;
+  border-color: color-mix(in srgb, var(--og-ref-ink-0) 22%, transparent) !important;
+  -webkit-backdrop-filter: var(--og-mac-blur-sheet) !important;
+  backdrop-filter: var(--og-mac-blur-sheet) !important;
+  text-shadow: none;
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]):has(.explorer-shell[data-wallpaper-lum="dark"]) .dock-panel :is(.dock-input-row, .dock-head, .ohx-searchpane) {
+  background: transparent;
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]):has(.explorer-shell[data-wallpaper-lum="dark"]) .dock-panel :is(.ohx-modeswitch, .ohx-chip, .ohx-hit, .ohx-askoh) {
+  background: color-mix(in srgb, var(--og-ref-ink-0) 12%, transparent);
+  border-color: color-mix(in srgb, var(--og-ref-ink-0) 22%, transparent);
+  color: var(--og-content-1);
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]):has(.explorer-shell[data-wallpaper-lum="dark"]) .dock-panel .ohx-modeswitch button.is-active {
+  background: color-mix(in srgb, var(--og-ref-ink-0) 24%, transparent);
+  color: var(--og-ref-contrast-ink-light);
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]):has(.explorer-shell[data-wallpaper-lum="dark"]) .og-select-pop .og-select-opt-check {
+  color: var(--og-ref-contrast-ink-light);
+}
+
+/* 浅色主题下：设置窗、暂存箱与弹窗面板还原完整浅色系统设置令牌（绝不白字压白底或浅色态混用） */
+html:root[data-glass-native="1"][data-og-skin="glass"]:not([data-og-scheme="dark"]):is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] :is(
+  .settings-panel,
+  .vault-manager,
+  .wall-lib-picker-card,
+  .og-panel
+) {
+  --og-surface-0: var(--og-ref-neutral-50);
+  --og-surface-1: var(--og-ref-neutral-0);
+  --og-surface-2: var(--og-ref-neutral-25);
+  --og-surface-3: var(--og-ref-neutral-50);
+  --og-surface-4: var(--og-ref-neutral-100);
+  --og-surface-overlay: var(--og-ref-neutral-0);
+  --og-composer-fill: var(--og-surface-3);
+  --og-input-fill: var(--og-surface-1);
+  --og-menu-fill: var(--og-surface-overlay);
+  --og-fill-surface: color-mix(in srgb, var(--og-surface-1) var(--og-material-opacity), transparent);
+  --og-fill-reading: color-mix(in srgb, var(--og-surface-2) var(--og-reading-opacity), transparent);
+  --og-fill-overlay: color-mix(in srgb, var(--og-menu-fill) var(--og-material-overlay-opacity), transparent);
+  --og-card-fill: var(--og-fill-surface);
+  --og-content-1: var(--og-ref-neutral-950);
+  --og-content-2: var(--og-ref-neutral-700);
+  --og-content-3: var(--og-ref-neutral-600);
+  --og-content-disabled: var(--og-ref-neutral-400);
+  --og-content-inverse: var(--og-ref-neutral-0);
+  --og-action: var(--og-ref-neutral-950);
+  --og-action-hover: var(--og-ref-neutral-800);
+  --og-action-on: var(--og-ref-neutral-0);
+  --og-accent: var(--og-action);
+  --og-accent-strong: var(--og-action-hover);
+  --og-accent-soft: var(--og-ref-neutral-100);
+  --og-accent-soft-line: var(--og-ref-light-line-2);
+  --og-accent-on: var(--og-action-on);
+  --og-accent-quiet: var(--og-content-1);
+  --og-segment-track: var(--og-surface-4);
+  --og-segment-line: var(--og-ref-light-line-2);
+  --og-segment-active: var(--og-action);
+  --og-segment-active-ink: var(--og-action-on);
+  --og-selection-fill: var(--og-surface-4);
+  --og-selection-ink: var(--og-content-1);
+  --og-selected: var(--og-selection-fill);
+  --og-line-1: var(--og-ref-light-line-1);
+  --og-line-2: var(--og-ref-light-line-2);
+  --og-line-3: var(--og-ref-light-line-3);
+  --og-mac-rim-stroke: var(--og-ref-mac-light-rim-stroke);
+  --og-mac-rim-top: var(--og-ref-mac-light-rim-top);
+  --og-mac-rim-edge: var(--og-ref-mac-light-rim-edge);
+  --og-mac-item-hover: var(--og-ref-mac-light-item-hover);
+  --og-mac-item-active: var(--og-ref-mac-light-item-active);
+  --og-mac-track: var(--og-ref-mac-light-track);
+  --og-mac-thumb: var(--og-ref-mac-light-thumb);
+  --og-hover: var(--og-ref-light-hover);
+  --og-press: var(--og-ref-light-press);
+  --og-error: var(--og-ref-light-error);
+  --og-error-soft: var(--og-ref-light-error-soft);
+  --og-error-line: var(--og-ref-light-error-line);
+  --og-error-on: var(--og-ref-ink-0);
+  --og-warning: var(--og-ref-light-warning);
+  --og-warning-soft: var(--og-ref-light-warning-soft);
+  --og-warning-line: var(--og-ref-light-warning-line);
+  --og-warning-on: var(--og-ref-ink-0);
+  --og-success: var(--og-ref-light-success);
+  --og-success-soft: var(--og-ref-light-success-soft);
+  --og-success-line: var(--og-ref-light-success-line);
+  --og-success-on: var(--og-ref-ink-0);
+  --og-info: var(--og-ref-light-info);
+  --og-info-soft: var(--og-ref-light-info-soft);
+  --og-info-line: var(--og-ref-light-info-line);
+  --og-info-on: var(--og-ref-ink-0);
+  --bg: var(--og-surface-0);
+  --bg-soft: var(--og-surface-2);
+  --surface: var(--og-surface-1);
+  --surface-2: var(--og-surface-2);
+  --surface-3: var(--og-surface-3);
+  --surface-4: var(--og-surface-4);
+  --card: var(--og-surface-1);
+  --panel: var(--og-surface-1);
+  --text-1: var(--og-content-1);
+  --text-2: var(--og-content-2);
+  --text-3: var(--og-content-3);
+  --text-dim: var(--og-content-3);
+  --border: var(--og-line-2);
+  --border-soft: var(--og-line-1);
+  --border-strong: var(--og-line-3);
+  --primary: var(--og-accent);
+  --on-primary: var(--og-accent-on);
+  --accent: var(--og-accent);
+  --accent-soft: var(--og-accent-soft);
+  --accent-border: var(--og-accent-soft-line);
+  --red: var(--og-error);
+  --red-soft: var(--og-error-soft);
+  --amber: var(--og-warning);
+  --amber-soft: var(--og-warning-soft);
+  --green: var(--og-success);
+  --green-soft: var(--og-success-soft);
+  --blue: var(--og-info);
+  --blue-soft: var(--og-info-soft);
+  --md-sys-color-surface: var(--og-surface-0);
+  --md-sys-color-surface-container-lowest: var(--og-surface-1);
+  --md-sys-color-surface-container-low: var(--og-surface-2);
+  --md-sys-color-surface-container: var(--og-surface-3);
+  --md-sys-color-surface-container-high: var(--og-surface-4);
+  --md-sys-color-on-surface: var(--og-content-1);
+  --md-sys-color-on-surface-variant: var(--og-content-2);
+  --md-sys-color-outline: var(--og-content-3);
+  --md-sys-color-outline-variant: var(--og-line-1);
+  color: var(--og-content-1);
+  text-shadow: none;
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:not([data-og-scheme="dark"]):is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] :is(
+  .settings-panel,
+  .vault-manager,
+  .og-panel
+) :is(.og-input, .search-box, .input, .og-btn--outline, .og-chip:not(.is-selected)) {
+  background: var(--og-surface-1);
+  border-color: var(--og-mac-rim-stroke);
+  color: var(--og-content-1);
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:not([data-og-scheme="dark"]):is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] :is(
+  .settings-panel,
+  .vault-manager,
+  .og-panel
+) :is(code, pre, kbd, .plg-code) {
+  background: var(--og-surface-3);
+  border-color: var(--og-line-1);
+  color: var(--og-content-1);
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="dark"] :is(
+  .task-tag,
+  .chip,
+  .og-badge,
+  .og-banner,
+  .og-btn--solid,
+  .btn-primary
+) {
+  text-shadow: none;
+}
+
+/* B. 亮壁纸 × 水晶玻璃 / 轻雾玻璃：全站统一高对比深炭色阶（即便深色主题配亮壁纸也清晰统一） */
+html:root[data-glass-native="1"][data-og-skin="glass"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="light"] {
+  --og-content-1: var(--og-ref-contrast-ink-dark);
+  --og-content-2: var(--og-ref-dark-content-inverse-2);
+  --og-content-3: color-mix(in srgb, var(--og-ref-ink-1000) 60%, transparent);
+  --og-content-disabled: color-mix(in srgb, var(--og-ref-ink-1000) 42%, transparent);
+  --og-error: var(--og-ref-light-error);
+  --og-error-soft: var(--og-ref-light-error-soft);
+  --og-warning: var(--og-ref-light-warning);
+  --og-warning-soft: var(--og-ref-light-warning-soft);
+  --og-success: var(--og-ref-light-success);
+  --og-success-soft: var(--og-ref-light-success-soft);
+  --og-info: var(--og-ref-light-info);
+  --og-info-soft: var(--og-ref-light-info-soft);
+  --text-1: var(--og-content-1);
+  --text-2: var(--og-content-2);
+  --text-3: var(--og-content-3);
+  --text-dim: var(--og-content-3);
+  --red: var(--og-error);
+  --red-soft: var(--og-error-soft);
+  --amber: var(--og-warning);
+  --amber-soft: var(--og-warning-soft);
+  --green: var(--og-success);
+  --green-soft: var(--og-success-soft);
+  --blue: var(--og-info);
+  --blue-soft: var(--og-info-soft);
+  --md-sys-color-on-surface: var(--og-content-1);
+  --md-sys-color-on-surface-variant: var(--og-content-2);
+  --md-sys-color-outline: var(--og-content-3);
+  color: var(--og-content-1);
+  text-shadow: none;
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"][data-og-scheme="dark"]:is([data-og-skin-level="clear"], [data-og-skin-level="rich"]) .explorer-shell[data-wallpaper-lum="light"] :is(
+  .settings-panel,
+  .vault-manager,
+  .ex-sheet,
+  .dock-panel,
+  .ex-ctxmenu,
+  .explorer-ctxmenu,
+  .vault-anchor-menu,
+  .wall-lib-picker-card,
+  .og-panel,
+  .og-float,
+  .og-select-pop,
+  .og-banner
+) {
+  --og-content-1: var(--og-ref-dark-content-1);
+  --og-content-2: var(--og-ref-dark-content-2);
+  --og-content-3: var(--og-ref-dark-content-3);
+  --og-content-disabled: var(--og-ref-dark-content-disabled);
+  --text-1: var(--og-content-1);
+  --text-2: var(--og-content-2);
+  --text-3: var(--og-content-3);
+  --text-dim: var(--og-content-3);
+  --md-sys-color-on-surface: var(--og-content-1);
+  --md-sys-color-on-surface-variant: var(--og-content-2);
+  --md-sys-color-outline: var(--og-content-3);
+  color: var(--og-content-1);
+}
+
+/* C. 磨砂档（deep, Style.regular 72% 泛光）：卡片内按主题墨阶走，仅直接落在对比壁纸上的游离页头与分节头自动翻色 */
+html:root[data-glass-native="1"][data-og-skin="glass"][data-og-skin-level="deep"]:not([data-og-scheme="dark"]) .explorer-shell[data-wallpaper-lum="dark"] :is(
+  .og-pagehead,
+  .og-section,
+  .section-head
+) {
+  --og-content-1: var(--og-ref-contrast-ink-light);
+  --og-content-2: var(--og-ref-light-content-inverse-2);
+  --og-content-3: color-mix(in srgb, var(--og-ref-ink-0) 72%, transparent);
+  --text-1: var(--og-content-1);
+  --text-2: var(--og-content-2);
+  --text-3: var(--og-content-3);
+  color: var(--og-content-1);
+  text-shadow: 0 1px var(--og-geo-xs) color-mix(in srgb, var(--og-ref-ink-1000) 32%, transparent);
+}
+
+html:root[data-glass-native="1"][data-og-skin="glass"][data-og-skin-level="deep"][data-og-scheme="dark"] .explorer-shell[data-wallpaper-lum="light"] :is(
+  .og-pagehead,
+  .og-section,
+  .section-head
+) {
+  --og-content-1: var(--og-ref-contrast-ink-dark);
+  --og-content-2: var(--og-ref-dark-content-inverse-2);
+  --og-content-3: color-mix(in srgb, var(--og-ref-ink-1000) 64%, transparent);
+  --text-1: var(--og-content-1);
+  --text-2: var(--og-content-2);
+  --text-3: var(--og-content-3);
+  color: var(--og-content-1);
+}
+
+/* 减弱动态效果兜底 */
+@media (prefers-reduced-motion: reduce) {
+  html:root[data-mac-shell="tahoe"]:not(.is-phone) :is(
+    .mac-sidebar,
+    .mac-toolbar,
+    .mac-title-pill,
+    .mac-nav-item,
+    .mac-pill-group,
+    .mac-stage-backdrop,
+    .mac-ambient-wash,
+    .explorer-content,
+    .og-btn,
+    .og-switch,
+    .og-switch-thumb,
+    .og-slider-thumb
+  ) {
+    transition: none !important;
+  }
+}

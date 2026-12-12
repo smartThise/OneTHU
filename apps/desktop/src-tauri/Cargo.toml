@@ -3,7 +3,7 @@ name = "onethu"
 # 本包有两个二进制（应用 onethu 与通知探针 notify_probe）：不给默认项时 `cargo run`
 # （tauri dev 走的就是它）无法自行选择，直接报 could not determine which binary to run
 default-run = "onethu"
-version = "0.11.4-fix-3"
+version = "0.11.5"
 description = "OneTHU — 清华万物，汇合于一体"
 edition = "2021"
 
@@ -92,11 +92,12 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
   "UNNotification", "UNNotificationResponse",
 ] }
 
-# Windows 系统通知：WinRT toast（含定时投递 AddToSchedule）。见 src/notify_windows.rs。
+# Windows 系统通知与 DWM 窗口集成（WinRT toast + DwmSetWindowAttribute 沉浸暗色/圆角/云母底衬）。
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.61", features = [
   "Foundation", "Foundation_Collections",
   "Data_Xml_Dom", "UI_Notifications",
+  "Win32_Foundation", "Win32_Graphics_Dwm",
   "Win32_System_Com", "Win32_System_Registry",
   "Win32_Security", # RegCreateKeyExW 在该 feature 下（notify_windows.rs 注册表写入）
   "Win32_Security_Authorization", "Win32_System_Threading",

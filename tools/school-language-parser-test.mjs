@@ -1,11 +1,11 @@
 /** Anonymous structural fixtures only. Never contacts a school service or mutates account language. */
 import assert from "node:assert/strict";
 import { LearnClient } from "../packages/core/src/learn/client.ts";
-import { parseSelectedCourses, parseXkCatalogPage, parseXkSelectedFull, submitXkCourse, dropXkCourse, changeXkVolunteer } from "../packages/core/src/zhjwxk/client.ts";
+import { parseSelectedCourses, parseXkCatalogPage, parseXkSelectedFull, submitXkCourse, dropXkCourse, changeXkVolunteer, getXkQueueData, fetchXkVolunteerByDept } from "../packages/core/src/zhjwxk/client.ts";
 import { parsePagerInfo } from "../packages/core/src/zhjwxk/xk-vol.ts";
 import { isXkCourseTable, xkRejectionMessage } from "../packages/core/src/zhjwxk/html-language.ts";
 
-import { planXkDraft } from "../apps/desktop/src/lib/xklogic.ts";
+import { buildRows, buildSlotIndex, calcProb, findPreviewConflicts, planXkDraft } from "../apps/desktop/src/lib/xklogic.ts";
 
 let checks = 0;
 const check = (condition, label) => { assert.ok(condition, label); checks++; };
@@ -78,6 +78,9 @@ try {
   const rejected = session({ response: "<script>alert('Course selection failed: time conflict')</script>" });
   check(!(await submitXkCourse(rejected, opts)).ok, "English refusal cannot be overwritten by a previously selected same course");
   check(!rejected.requests.some(r => r.url.includes("m=yxSearchTab")), "Explicit rejection does not enter success polling");
+  const misleadingSuccess = session({ response: '<script>showMsg("未能选课成功<br>人数已满");</script><p>选课成功</p>' });
+  const refused = await submitXkCourse(misleadingSuccess, opts);
+  check(!refused.ok && refused.msg === "未能选课成功 人数已满", "Official refusal wins over template success text");
   check(!(await submitXkCourse(session({ readback: selected("02") }), opts)).ok, "Another section of the same course cannot confirm a selection");
   check((await submitXkCourse(session(), opts)).ok, "Unknown English acknowledgement requires matching code and normalized section read-back");
   const unknownDrop = session({ readback: token + "<html>Unknown upstream response</html>" });
@@ -99,13 +102,54 @@ try {
   };
   check((await dropXkCourse(dropped, { ...opts, isQueue: false })).ok, "Recognized empty English selected table confirms withdrawal");
   check(!(await changeXkVolunteer(session(), { ...opts, zy: 2 })).ok, "Unchanged preference cannot report successful adjustment");
-  check((await changeXkVolunteer(session({ readback: selected("01", 2) }), { ...opts, zy: 2 })).ok, "Matching English preference read-back confirms adjustment");
-  check(!(await changeXkVolunteer(session({ response: "<p>Operation not permitted</p>" }), opts)).ok, "English rejection is respected by preference changes");
+  const confirmed = session();
+  const confirmedText = confirmed.http.text;
+  let preferencePosted = false;
+  confirmed.http.text = async (url, init) => {
+    if (init?.method === "POST") preferencePosted = true;
+    if (preferencePosted && !init?.method && url.includes("m=yxSearchTab")) return selected("01", 2);
+    return confirmedText(url, init);
+  };
+  check((await changeXkVolunteer(confirmed, { ...opts, zy: 2 })).ok && preferencePosted, "Matching English preference read-back confirms adjustment");
+  const refusedPreference = session({ response: "<p>Operation not permitted</p>" });
+  check(!(await changeXkVolunteer(refusedPreference, { ...opts, zy: 2 })).ok
+    && refusedPreference.requests.some(row => row.method === "POST"), "English rejection is respected by preference changes");
   const volunteerSuccess = '<script>showMsg("该修改志愿成功");</script><p>您的选课学分上限为 26</p>';
-  check((await changeXkVolunteer(session({ response: volunteerSuccess, readback: selected("01", 2) }), { ...opts, zy: 2 })).ok,
-    "A successful volunteer change ignores unrelated template text and verifies the new preference");
-  check(!(await changeXkVolunteer(session({ response: volunteerSuccess }), { ...opts, zy: 2 })).ok,
-    "A success notice alone does not confirm the new preference");
+  const volunteerWrite = session({ response: volunteerSuccess });
+  check(!(await changeXkVolunteer(volunteerWrite, { ...opts, zy: 2 })).ok
+    && volunteerWrite.requests.some(row => row.method === "POST")
+    && volunteerWrite.requests.filter(row => row.url.includes("m=yxSearchTab") && row.method === "GET").length === 4,
+    "An explicit success notice requires confirmation from the selected table");
+  const lockedTable = selected().replace(/<input[^>]+name='p_del_id'>/, "Cannot withdraw");
+  const lockedCourses = parseXkSelectedFull(lockedTable);
+  check(lockedCourses[0]?.withdrawLocked, "A locked section keeps its identity without a withdrawal checkbox");
+  check(buildRows([], {}, {}, lockedCourses, [], {})[0]?.sel?.withdrawLocked,
+    "A selected section missing from the catalog is still presented as locked");
+  const lockedDrop = session({ readback: lockedTable });
+  check(!(await dropXkCourse(lockedDrop, { ...opts, isQueue: false })).ok && !lockedDrop.requests.some(row => row.method === "POST"),
+    "A locked section cannot be withdrawn by a stale client");
+  const priorityTable = selected().replace("Required", "任选").replace("1st choice", "优先志愿");
+  const priority = parseXkSelectedFull(priorityTable)[0];
+  check(priority?.priorityVolunteer && priority.typeCode === "007" && priority.zy === 0,
+    "Only an explicit official optional priority is recognized as priority preference");
+  check(!parseXkSelectedFull(priorityTable.replace("优先志愿", ""))[0]?.priorityVolunteer,
+    "A missing preference stays unknown");
+  const priorityWrite = session({ readback: priorityTable });
+  check(!(await changeXkVolunteer(priorityWrite, { ...opts, zy: 2 })).ok && !priorityWrite.requests.some(row => row.method === "POST"),
+    "A priority selection cannot be adjusted by a stale client");
+  const counts = { volRequired: "10,0,0", volElective: "10,0,0", volOptional: "(80)0,0,1", volSports: "" };
+  check(calcProb(60, counts, "rx", 0).percentLabel === "50%" && calcProb(60, counts, "rx", 3).percentLabel === "0%",
+    "Priority and ordinary optional preferences use the same ordered probability calculation");
+  const traffic = { ...counts, volRequired: "1,0,4" };
+  const transfer = calcProb(2, traffic, "bx", 2, 3);
+  check(transfer.percentLabel === "100%" && transfer.ratioLabel === "1/1", "Moving one application recalculates the target rank");
+  const schedule = new Map();
+  buildSlotIndex([{ code: "manual", seq: "0", name: "Meeting", time: "", day: 1, begin: "09:35", end: "10:00" }], schedule);
+  const monday = { code: "TEST123", seq: "01", name: "Anonymous Course" };
+  check(findPreviewConflicts({ ...monday, time: "1-1(1-16周)" }, schedule).length === 0,
+    "A manual event touching the end of a course is not an overlap");
+  check(findPreviewConflicts({ ...monday, time: "1-2(1-16周)" }, schedule)[0]?.slot === 2,
+    "A manual event spanning a course start is reported by its actual time");
   const rejection = '<script>showMsg("超出必修课第一志愿上限<br>");alert("修改前请确认")</script>';
   check(xkRejectionMessage(rejection) === "超出必修课第一志愿上限", "The server result notice takes priority over template alerts");
   check(xkRejectionMessage('<script>showMsg("令牌(token)失效");</script>') === "令牌(token)失效", "Expired write tokens are reported as refusals");
@@ -113,7 +157,7 @@ try {
     { ...full[0], code: "A", zy: 1 }, { ...full[0], code: "B", zy: 3 },
     { ...full[0], code: "UNKNOWN", zy: 0 }, { ...full[0], code: "DROP" },
   ];
-  const plan = planXkDraft(current, [{ code: "QUEUE", seq: "01" }], [
+  const plan = planXkDraft(current, [{ code: "QUEUE", seq: "01" }, { code: "EXIT", seq: "1" }], [
     { code: "B", seq: "1", zy: 1 }, { code: "A", seq: "1", zy: 3 },
     { code: "UNKNOWN", seq: "1", zy: 1 }, { code: "QUEUE", seq: "1", zy: 1 },
     { code: "ADD", seq: "0", zy: 3 },
@@ -121,6 +165,37 @@ try {
   assert.deepEqual(plan.adjustments.map(({ course, to }) => [course.code, course.seq, to]), [["A", "01", 3], ["B", "01", 1]]);
   assert.deepEqual(plan.toAdd.map(course => course.code), ["ADD"]);
   assert.deepEqual(plan.toDrop.map(course => course.code), ["DROP"]);
+  assert.deepEqual(plan.toDropQueue.map(course => course.code), ["EXIT"]);
+  const queueSession = session();
+  const grid = (seq, remaining) => `const gridData = [["80000001","${seq}","游泳","24","${remaining}","教师","周一"]];`;
+  queueSession.http.text = async (url) => {
+    if (url.includes("xklogin.do")) return '<a href="?p_xnxq=2099-2100-1">Course registration</a>';
+    if (url.includes("m=xkqkSearch")) return token + grid("01", 4);
+    if (url.includes("m=selectBksDlCount")) return JSON.stringify([{ kch: "80000001", kxh: "1", dlrs: "9" }]);
+    return grid("1", 4);
+  };
+  const queue = await getXkQueueData(queueSession, { semester: "2099-2100-1", codes: ["80000001"] });
+  assert.deepEqual(queue.map, { "80000001_01": { qCapacity: 24, qRemaining: 4, qQueue: 9 } });
+  const sportsSession = session();
+  const sportsPages = [];
+  let activeSports = 0;
+  let overlappingSports = false;
+  sportsSession.http.text = async (url) => {
+    if (url.includes("xklogin.do")) return '<a href="?p_xnxq=2099-2100-1">Course registration</a>';
+    if (!url.includes("m=tbzySearchTy")) return token;
+    const page = Number(new URL(url).searchParams.get("page") ?? 0);
+    sportsPages.push(page);
+    if (++activeSports > 1) overlappingSports = true;
+    await new Promise(resolve => originalTimeout(resolve, 1));
+    activeSports--;
+    const seq = page < 3 ? String(page + 1) : "3";
+    return `<span>共3页</span><script>var gridData=[["80000001","${seq}","冰壶","28","42","4,8,30"]];</script>`;
+  };
+  const doneMap = {};
+  const sports = await fetchXkVolunteerByDept(sportsSession, { semester: "2099-2100-1", depts: [], hasSports: true, doneMap });
+  assert.deepEqual(sportsPages, [0, 1, 2, 3]);
+  check(!overlappingSports && sports["80000001_2"]?.applied === 42 && doneMap.ty > 0,
+    "Sports paging visits zero-based page 1 and collects every class without overlapping requests");
   check(plan.kept === 2, "Draft diff keeps unknown preferences and waitlist positions and sorts adjustments by priority");
   console.log(`School language parser: ${checks} checks passed (offline anonymous fixtures only).`);
 } finally { globalThis.setTimeout = originalTimeout; }

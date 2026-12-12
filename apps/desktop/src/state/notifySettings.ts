@@ -45,6 +45,9 @@ export function loadNotifySettings(): NotifySettings {
     quietTo: str(raw.quietTo, NOTIFY_DEFAULTS.quietTo),
     horizonDays: Math.min(30, Math.max(1, num(raw.horizonDays, NOTIFY_DEFAULTS.horizonDays))),
     maxItems: Math.min(200, Math.max(1, num(raw.maxItems, NOTIFY_DEFAULTS.maxItems))),
+    liveCapsule: raw.liveCapsule !== false,
+    liveCapsuleClasses: raw.liveCapsuleClasses !== false,
+    liveCapsuleDdl: raw.liveCapsuleDdl !== false,
   };
 }
 

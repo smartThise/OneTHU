@@ -12,6 +12,7 @@ import {
     ID_LOGIN_URL,
     ID_WEBSITE_BASE_URL,
     ID_WEBSITE_LOGIN_URL,
+    INFO_ENTRY_URL,
     INVOICE_LOGIN_URL,
     LOGIN_URL,
     LOGOUT_URL,
@@ -82,17 +83,30 @@ const getWebVPNUrl = (urlIn: string): string => {
     return `https://oauth.tsinghua.edu.cn/lb-auth/lbredirect?scheme=${scheme}&host=${host}&port=${port}&uri=${uri}`;
 };
 
-export const getCsrfToken = async () => {
-    const cookie = await uFetch(GET_COOKIE_URL);
-    const q = /XSRF-TOKEN=(.+?);/.exec(cookie + ";");
-    if (q === null || q[1] === undefined) {
-        if (isConfirmedLoginPage(cookie)) {
-            throw Object.assign(new IdAuthError("The university session requires sign-in."), {code: "AUTH_SESSION_EXPIRED"});
+export const getCsrfToken = async (warmUp = false) => {
+    const read = async () => {
+        const cookie = await uFetch(GET_COOKIE_URL);
+        const token = /XSRF-TOKEN=(.+?);/.exec(cookie + ";")?.[1];
+        if (!token && isConfirmedLoginPage(cookie)) {
+            throw universitySessionExpired();
         }
-        throw new Error("Failed to get csrf token.");
+        return token;
+    };
+    let token = await read();
+    if (!token && warmUp) {
+        const entry = await uFetch(INFO_ENTRY_URL);
+        if (isConfirmedLoginPage(entry)) throw universitySessionExpired();
+        token = await read();
     }
-    return q[1];
+    if (!token) {
+        const error = new Error("Failed to get csrf token.");
+        throw warmUp ? Object.assign(error, {code: "AUTH_PROBE_UNAVAILABLE"}) : error;
+    }
+    return token;
 };
+
+const universitySessionExpired = () =>
+    Object.assign(new IdAuthError("The university session requires sign-in."), {code: "AUTH_SESSION_EXPIRED"});
 
 /** Positive login markers only. A gateway shell, missing token or malformed
  * JSON cannot establish that the user's credentials need resubmission. */
@@ -303,6 +317,9 @@ export const idLoginResponse = async (
         const stage: LoginPreparationStage = confirmationCount ? "trusted-confirmation" : "credential-entry";
         const publicKey = loginPublicKey(html, stage);
         if (publicKey !== null) {
+            if (!helper.userId || !helper.password) {
+                throw Object.assign(new IdAuthError("The university session requires sign-in."), {code: "AUTH_CREDENTIALS_REQUIRED"});
+            }
             const response = await uFetch(idLoginUrl, await __idCredentialFormForTest(helper, publicKey, helper.password, scheme));
             if (isFinishedIdEntry(response, scheme)) return response;
             const $ = cheerio.load(response);
@@ -398,10 +415,20 @@ const twoFactorAuth = async (helper: InfoHelper): Promise<string> => {
     return await uFetch(ID_HOST_URL + o3.redirectUrl);
 };
 
+type AuthenticationOptions = {interactive?: boolean};
+
+function confirmSecondFactor(helper: InfoHelper, options: AuthenticationOptions): Promise<string> {
+    if (options.interactive === false) {
+        throw Object.assign(new LoginError("Two-factor authentication is required."), {code: "AUTH_2FA_REQUIRED"});
+    }
+    return twoFactorAuth(helper);
+}
+
 export const login = async (
     helper: InfoHelper,
     userId: string,
     password: string,
+    options: AuthenticationOptions = {},
 ): Promise<void> => {
     if (userId === "" || password === "") {
         const e = new LoginError("Please login.");
@@ -448,7 +475,7 @@ export const login = async (
                 entryHtml = await recoverLoginEntry(entryHtml);
                 let response = await idLoginResponse(helper, entryHtml, ID_LOGIN_URL, "i_user");
                 if (isTwoFactorPage(response)) {
-                    response = await twoFactorAuth(helper);
+                    response = await confirmSecondFactor(helper, options);
                 }
                 if (!response.includes("登录成功。正在重定向到")) {
                     const $ = cheerio.load(response);
@@ -463,7 +490,7 @@ export const login = async (
                 if (getRedirectLocation) {
                     await uFetch(redirectUrl);
                 }
-                await roam(helper, "id", "10000ea055dd8d81d09d5a1ba55d39ad");
+                await roam(helper, "id", "10000ea055dd8d81d09d5a1ba55d39ad", options);
             });
             const timeout = new Promise<never>((_resolve, reject) => {
                 timer = setTimeout(() => reject(new LoginError("Login timeout.")), 3 * 60 * 1000);
@@ -517,7 +544,7 @@ export const logout = async (helper: InfoHelper): Promise<void> => {
     }
 };
 
-export const roam = async (helper: InfoHelper, policy: RoamingPolicy, payload: string): Promise<string> => {
+export const roam = async (helper: InfoHelper, policy: RoamingPolicy, payload: string, options: AuthenticationOptions = {}): Promise<string> => {
     switch (policy) {
     case "default": {
         const csrf = await getCsrfToken();
@@ -559,7 +586,7 @@ export const roam = async (helper: InfoHelper, policy: RoamingPolicy, payload: s
             policy === "id_website" ? "username" : "i_user",
         );
         if (isTwoFactorPage(response)) {
-            response = await twoFactorAuth(helper);
+            response = await confirmSecondFactor(helper, options);
         }
         if (!response.includes(target)) {
             throw new IdAuthError();
@@ -674,20 +701,20 @@ export const roam = async (helper: InfoHelper, policy: RoamingPolicy, payload: s
     }
 };
 
-export const verifyAndReLogin = async (helper: InfoHelper, options: {allowLogin?: boolean} = {}): Promise<boolean> => {
+export const verifyAndReLogin = async (helper: InfoHelper, options: AuthenticationOptions & {allowLogin?: boolean} = {}): Promise<boolean> => {
     if (outstandingLoginPromise) {
         await outstandingLoginPromise;
         return true;
     }
     try {
-        const body = await uFetch(`${USER_DATA_URL}?_csrf=${await getCsrfToken()}`);
+        const body = await uFetch(`${USER_DATA_URL}?_csrf=${await getCsrfToken(true)}`);
         if (isConfirmedLoginPage(body)) {
-            throw Object.assign(new IdAuthError("The university session requires sign-in."), {code: "AUTH_SESSION_EXPIRED"});
+            throw universitySessionExpired();
         }
         const result = JSON.parse(body);
         if (result?.status === 401 || result?.code === 401
             || /^(?:未登录|请先登录|登录已失效|登录状态已失效|login required|not authenticated)[。.!]?$/i.test(String(result?.msg ?? result?.message ?? "").trim())) {
-            throw Object.assign(new IdAuthError("The university session requires sign-in."), {code: "AUTH_SESSION_EXPIRED"});
+            throw universitySessionExpired();
         }
         if (result?.object?.ryh == null || String(result.object.ryh).trim() === "") {
             throw new Error("The university session probe returned an unexpected response.");
@@ -704,10 +731,10 @@ export const verifyAndReLogin = async (helper: InfoHelper, options: {allowLogin?
         if (detail.status !== 401 && detail.code !== "AUTH_SESSION_EXPIRED") throw e;
     }
     if (options.allowLogin === false) {
-        throw Object.assign(new IdAuthError("The university session requires sign-in."), {code: "AUTH_SESSION_EXPIRED"});
+        throw universitySessionExpired();
     }
     const {userId, password} = helper;
-    await login(helper, userId, password);
+    await login(helper, userId, password, options);
     return true;
 };
 

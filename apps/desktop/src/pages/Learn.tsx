@@ -161,7 +161,7 @@ export function LearnPage() {
             <PageAtomStar atomKey="learn" title={i18n("pages.learn.60db1afb4022")} />
             <Btn variant="ghost" onClick={() => navigate("learn-search")}><IconSearch width={14} height={14} />{i18n("pages.learn.44ce7ae909bb")}</Btn>
             <Btn variant="ghost" onClick={() => navigate("learn-semester")}><IconCalendar width={14} height={14} />{i18n("pages.learn.79a4ef019e9c")}</Btn>
-            <Btn variant="outline" onClick={() => void reload()} disabled={state === "loading"}><IconRefresh width={14} height={14} />{i18n("pages.learn.aee887434131")}</Btn>
+            <Btn variant="outline" onClick={() => void reload()} aria-busy={state === "loading"}><IconRefresh width={14} height={14} />{i18n("pages.learn.aee887434131")}</Btn>
           </>
         }
       />
@@ -218,7 +218,7 @@ export function LearnPage() {
           <Card>
             <Empty text={state === "loading" ? i18n("pages.learn.6ebc2dd26a23") : i18n("pages.learn.6874ac8d6028")} />
             <div className="learn-empty-actions">
-              <Btn variant="ghost" onClick={() => void reload()} disabled={state === "loading"}><IconRefresh width={14} height={14} />{i18n("pages.learn.7bdd5ce1e298")}</Btn>
+              <Btn variant="ghost" onClick={() => void reload()} aria-busy={state === "loading"}><IconRefresh width={14} height={14} />{i18n("pages.learn.7bdd5ce1e298")}</Btn>
             </div>
           </Card>
         )
