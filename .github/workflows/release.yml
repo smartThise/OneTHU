@@ -89,7 +89,9 @@ jobs:
           node --import tsx tools/login-session-readiness-test.mjs
       - name: Check SDK runtime
         timeout-minutes: 6
-        run: pnpm --filter @onethu/sdk exec node --import tsx --test --test-timeout=60000 test/*.test.*
+        # The timeout applies to each file. Windows auth-session creates many
+        # isolated profiles and starts PowerShell for their NTFS ACL checks.
+        run: pnpm --filter @onethu/sdk exec node --import tsx --test --test-timeout=${{ runner.os == 'Windows' && '180000' || '60000' }} test/*.test.*
       - name: Check native CLI profile startup and updater IPC
         run: |
           node tools/native-cli-startup-test.mjs

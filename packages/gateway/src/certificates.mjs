@@ -47,7 +47,11 @@ $inheritance = if ($request.directory) { [Security.AccessControl.InheritanceFlag
 foreach ($sid in @($identity, [Security.Principal.SecurityIdentifier]::new('S-1-5-18'))) {
   $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, [Security.AccessControl.FileSystemRights]::FullControl, $inheritance, [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow))
 }
-Set-Acl -LiteralPath $request.path -AclObject $acl`;
+if ($request.directory) {
+  [IO.Directory]::SetAccessControl($request.path, $acl)
+} else {
+  [IO.File]::SetAccessControl($request.path, $acl)
+}`;
   try {
     await exec('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
       { timeout: 30_000, maxBuffer: 64 * 1024, windowsHide: true });
