@@ -3,7 +3,7 @@
 
 [中文](../architecture.md) · English
 
-This architecture overview tracks branch `web` at commit `7c2e9612` (2026-11-01, product version 0.11.4-fix-3). Active development branches, local dev servers, and packaged installers ship on independent schedules; consult the release notes and artifact manifests for the exact capabilities included in a given installer.
+This overview follows the [0.11.5 release](release-0.11.5.md). Check the corresponding Git tag and build manifest for the source used in an installer.
 
 ## System purpose
 

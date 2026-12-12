@@ -12,7 +12,7 @@ Install Node.js 20.x (`>= 20.19`) or 22.12+ and `pnpm`. Building the native app 
 ```bash
 git clone --recurse-submodules https://github.com/smartThise/OneTHU.git
 cd OneTHU
-git switch dev3
+git switch --detach v0.11.5
 # Gateway prototype and this architecture baseline: git switch web
 git submodule update --init --recursive
 pnpm install

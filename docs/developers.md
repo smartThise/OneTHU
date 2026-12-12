@@ -12,7 +12,7 @@
 ```bash
 git clone --recurse-submodules https://github.com/smartThise/OneTHU.git
 cd OneTHU
-git switch dev3
+git switch --detach v0.11.5
 # 本套 Gateway 原型与最新架构实现位于 web；按需切换：git switch web
 git submodule update --init --recursive
 pnpm install

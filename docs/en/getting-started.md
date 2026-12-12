@@ -3,7 +3,7 @@
 
 [中文](../getting-started.md) · English
 
-Download the installer for macOS, Windows, or Android from the [download page](https://onethu.github.io/en/download.html), which offers Tsinghua Cloud direct links, GitHub mirrors, version details, and SHA256 checksums. Installers are also published on the [release page](https://github.com/smartThise/OneTHU/releases/latest).
+Download 0.11.5 for macOS Apple Silicon, Windows x64, or Android ARM64 from [GitHub Releases](https://github.com/smartThise/OneTHU/releases/latest). Use the release's SHA-256 file to verify the download. Check the version listed when using the [Tsinghua Cloud mirror](https://onethu.github.io/en/download.html). The signed Android release can upgrade an existing installation.
 
 Use the **语言 / Language** toggle above the sign-in form—or on the two-factor verification screens—to switch between Chinese and English at any point. Changing the display language preserves what you have already typed, keeps your active sign-in flow going, and saves your preference across restarts. App messages translate immediately, while upstream notices from university servers appear in their original text.
 
@@ -13,4 +13,4 @@ Sign in with your Tsinghua account and complete second-factor verification when 
 
 The OH capsule gives you quick search across all three modes, and OneShot starts with Study, Reservations, Life, Information, and Schedule. Full mode unlocks tabs, OneGO, customizable whiteboards, and extensions, while **My** surfaces the settings that match your current mode; see [Compare modes](experience-modes.md).
 
-Use the in-page refresh button to reload a service's latest data, or the floating refresh control to reset broader view state. If your session expires or prompts for sign-in, follow the login prompt to re-authenticate cleanly. When reporting an issue, note your app version, OS, active experience mode, and redacted logs—see [troubleshooting](privacy-and-troubleshooting.md).
+Use the in-page button to refresh the current service. The floating refresh control can be moved by pressing and holding it. If your session expires, OneTHU tries to recover it and asks you to sign in again when the university requires verification. See the [0.11.5 release notes](release-0.11.5.md) and [troubleshooting](privacy-and-troubleshooting.md).

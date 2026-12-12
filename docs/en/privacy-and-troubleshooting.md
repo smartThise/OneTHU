@@ -23,6 +23,6 @@ To verify organization permissions and cross-device collaboration end-to-end, te
 
 ## Updates and recovery
 
-In-page refresh reloads data for the current service, while the floating refresh button resets broader view state; if your session has expired, follow the sign-in prompt to re-authenticate cleanly. Production updates ship as full, signed installers—Vite hot reload applies only to local frontend development.
+In-page refresh reloads data for the current service. OneTHU 0.11.5 checks its campus session on return to the foreground and tries to recover expired sessions when refreshing data. Follow the prompt if the university requires sign-in or 2FA. If one service keeps failing, include the affected page and error code in your report.
 
 Helpful bug reports include the app version, OS, active experience mode, reproduction steps, expected vs. actual behavior, and redacted log excerpts. Upstream campus outages, model-provider limits, OS notification settings, and mobile background-battery rules can also affect live behavior independently.
