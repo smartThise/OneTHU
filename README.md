@@ -30,9 +30,8 @@ OneTHU 是一款面向清华师生的非官方校园应用，支持 macOS、Wind
 | [OneTHU](https://github.com/smartThise/OneTHU) | macOS、Windows、Android 校园客户端，整合课程学习、日程提醒、生活预约与常用外部平台。 | [下载应用](https://github.com/smartThise/OneTHU/releases/latest) |
 | [NextTHUxk](https://github.com/smartThise/NextTHUxk) | 在教务选课网页直接提供课程检索、课表预览、暂存方案与 AI 辅助排课。 | [安装选课扩展](https://github.com/smartThise/NextTHUxk/releases/latest) |
 | [NextTHULearn](https://github.com/smartThise/NextTHULearn) | 打开网络学堂网页即可启用 OneTHU 风格的清爽学习工作台。 | [安装学堂扩展](https://github.com/smartThise/NextTHULearn/releases/latest) |
-| [PilotTHU](https://github.com/smartThise/PilotTHU) | 独立校园客户端，以课表和 IFGO 搜索为主要入口。 | [查看预发行版](https://github.com/smartThise/PilotTHU/releases/tag/v0.0.2) |
 
-桌面应用、PilotTHU 与两款扩展均可独立使用。扩展直接复用对应校园网页的登录会话。
+桌面应用与两款扩展均可独立使用。扩展直接复用对应校园网页的登录会话。
 
 ## 近期更新
 
