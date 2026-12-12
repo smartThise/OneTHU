@@ -118,6 +118,7 @@ export type { ValidReceiptTitle } from "./info/sports.js";
 export type { KongjianSpace, KongjianSlot, KongjianPage, KongjianRecord } from "./info/kongjian.js";
 export { VALID_RECEIPT_TITLES, sportsIdInfoList } from "./info/sports.js";
 export { ClassroomStatus } from "./info/types.js";
+export { parseLibrarySession } from "./info/librarySession.js";
 
 // 洗衣机（thu-info-app 移植：捷利 + 海乐生活 + 小兰智慧公开接口，无需校内会话）
 export {
@@ -139,6 +140,7 @@ export {
 export type { WaterUserInformation } from "./info/water.js";
 
 // 选课系统（zhjwxk，经 WebVPN 旁路：demo server.js 逐行移植 + nextthuxk v1.4.9 管线）
+export { isXkSessionError } from "./zhjwxk/html-language.js";
 export {
   getSelectedCourses,
   getQueueStatus,

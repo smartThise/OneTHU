@@ -56,6 +56,7 @@ export interface XiaodaUser {
   uniqueId: string;
   name: string;
   zjh: string;
+  department?: string;
   phone?: string;
   yhlb?: string;
   icon?: string;

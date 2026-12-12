@@ -1,10 +1,9 @@
 /** Fixed legacy campus SSO flows with private exchange and verified cookie merge. */
 import { load } from 'cheerio';
-import { webvpnDecodeUrl, webvpnWrap, type CookieJar, type CookieRecord } from '@onethu/core';
+import { parseLibrarySession, webvpnDecodeUrl, webvpnWrap, type CookieJar, type CookieRecord } from '@onethu/core';
 import { GatewayError } from '@onethu/gateway/policy';
 import { MYHOME_ORIGIN, normalizeMyhomeCallback } from '@onethu/gateway/myhome-auth';
 import { SEAT_ORIGIN, normalizeSeatCallback } from '@onethu/gateway/seat-auth';
-import { parseLibrarySession } from '../../../core/src/info/librarySession.js';
 import { createNodeTransport } from './transport.js';
 import { campusDirectFetch } from './campusDirect.js';
 import { mergeServiceCookies } from './serviceCookies.js';

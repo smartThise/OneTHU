@@ -1,5 +1,5 @@
 /** Shared standalone runtime: Node transport + existing OneTHU authentication. */
-import { CampusSession, HttpClient, LearnClient, InfoClient, infoUrls, makeFingerprint, webvpnWrap } from '@onethu/core';
+import { CampusSession, HttpClient, LearnClient, InfoClient, infoUrls, isXkSessionError, makeFingerprint, webvpnWrap } from '@onethu/core';
 import { InfoHelper, clearOutstandingLogin, roam } from '@onethu/info-lib';
 import { setPlatformFetch, setPlatformClearCookies, uFetch } from '@onethu/info-lib/network';
 import { createNodeTransport } from './transport.js';
@@ -13,7 +13,6 @@ import { probeUniversityIdentity } from './identityProbe.js';
 import { campusDirectFetch } from './campusDirect.js';
 import { mergeSelectionCookies, mergeUniversityCookies } from '@onethu/core';
 import { ASSESSMENT_HOME, ASSESSMENT_ORIGIN, GITLAB_ORIGIN } from '@onethu/gateway/routes';
-import { isXkSessionError } from '../../../core/src/zhjwxk/html-language.js';
 let activeRuntime = false;
 export interface NodeSessionOptions {
   dataDir: string; fetch?: typeof globalThis.fetch; userAgent?: string;

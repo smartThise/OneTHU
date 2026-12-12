@@ -23,6 +23,7 @@ function fixture(){
  settings.setCloudAllowed=value=>{cloudAllowed=value;privacyListeners.forEach(fn=>fn())};
  const exports={};vm.runInNewContext(code,{exports,require:id=>{assert.ok(id in imports,id);return imports[id]},console,Date,TextDecoder,Uint8Array,atob},{filename:'seafile.fixture.cjs'});
  imports['./seafile.js']=exports;
+ imports['../lib/deviceName.js']={trustDeviceName:async()=> 'OneTHU test device'};
  imports['../lib/transport.js']={nativeSessionEpoch:async()=>7,assertNativeSessionEpoch:async epoch=>assert.equal(epoch,7)};
  imports['../lib/clients.js'].logLine=async()=>{};
  settings.session=imports['../lib/clients.js'].session={username:'account-a',state:'ready'};
