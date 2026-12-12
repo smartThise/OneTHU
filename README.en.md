@@ -30,7 +30,6 @@ OneTHU is an unofficial Tsinghua campus app for macOS, Windows, and Android. Ver
 | [OneTHU](https://github.com/smartThise/OneTHU) | Full campus app for macOS, Windows, and Android—courses, schedules, everyday campus services, and connected external platforms. | [Download the app](https://github.com/smartThise/OneTHU/releases/latest) |
 | [NextTHUxk](https://github.com/smartThise/NextTHUxk) | Course search, timetable previews, draft schedules, and AI-assisted planning right on the course registration website. | [Install registration extension](https://github.com/smartThise/NextTHUxk/releases/latest) |
 | [NextTHULearn](https://github.com/smartThise/NextTHULearn) | Turns the Web Learning website into a clean, OneTHU-style study workspace automatically. | [Install learning extension](https://github.com/smartThise/NextTHULearn/releases/latest) |
-| [PilotTHU](https://github.com/smartThise/PilotTHU) | A separate campus app centered on the timetable and IFGO search. | [Get the prerelease](https://github.com/smartThise/PilotTHU/releases/tag/v0.0.2) |
 
 Each project works on its own. The browser extensions use your existing session on the corresponding university website.
 
