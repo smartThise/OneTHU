@@ -880,7 +880,8 @@ mod imp {
     use std::ffi::c_void;
     use std::sync::{Mutex, OnceLock};
     use tauri::{AppHandle, Manager};
-    use windows::Win32::Foundation::{BOOL, HWND};
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW,
