@@ -2,12 +2,12 @@
 
 [中文](../contributors.md) · English
 
-Snapshot of `dev3` history. **Major contributor** means more than **10,000 cumulative added source-code lines**, excluding merge duplication, generated/vendor code, localization dictionaries, fixtures and non-code files. GitHub identities are combined when resolvable. All authors and recorded coauthors remain listed; unresolvable aliases may remain separate. Line counts are not a measure of contribution quality.
+Compiled automatically across official Git branches (`main`, `dev3`, `web`) and refreshed live on the website and online docs via GitHub API and scheduled CI builds. **Major contributor** recognizes contributors with more than **10,000 cumulative added source-code lines** across non-merge commits (excluding generated or vendor code, localization dictionaries, test fixtures, and non-code files). Resolvable GitHub identities are merged automatically, and all commit authors and credited coauthors are included together. Line counts reflect code volume only—every contribution in design, testing, documentation, and issue reporting matters just as much.
 
 | Contributor | Added code lines | Non-merge commits | Role |
 |---|---:|---:|---|
-| [smartThise](https://github.com/smartThise) | 260,896 | 1653 | Major contributor |
-| [xiao-dreamr](https://github.com/xiao-dreamr) | 45,038 | 263 | Major contributor |
+| [smartThise](https://github.com/smartThise) | 314,742 | 1746 | Major contributor |
+| [xiao-dreamr](https://github.com/xiao-dreamr) | 50,695 | 265 | Major contributor |
 | [Just-lose-it](https://github.com/Just-lose-it) | 4,371 | 1 | — |
 | [Muelyses](https://github.com/Muelyses) | 4,026 | 12 | — |
 | [Zhiyu1723](https://github.com/Zhiyu1723) | 2,919 | 2 | — |
@@ -17,7 +17,7 @@ Snapshot of `dev3` history. **Major contributor** means more than **10,000 cumul
 | winefox | 0 | 9 | — |
 | WorkBuddy AI | 0 | 0 | — |
 
-Source commit: `6f89b1387bacbf6da90de2335c61ed39448aaee5`
-Generated: 2026-10-21T05:31:26.358154+00:00
+Source commit: `fc2a966310cbc237e94df187032b08282a0a1f41`
+Generated: 2026-11-18T02:18:20.203776+00:00
 
-Regenerate with `python3 tools/contributors-report.py`. Public output does not include author emails.
+Live stats update automatically on [Developers](https://onethu.github.io/en/developers.html#contributors) and in online docs (emails are omitted for privacy).
