@@ -153,4 +153,20 @@ const setCookieHeader = (cookies) => ({ "x-onethu-set-cookie": JSON.stringify(co
   assert.match(settings, /parsed\.auth/);
 }
 
+/* [7] 登录后立即换票 + Auth 一次性标记
+ * Auth 只在登录后几十秒内可换票（官方网页在扫码确认后立刻调 /pc/web_login）。
+ * 原来的接线要等会话失效（24h 后）才换票，那时 Auth 早已作废。 */
+{
+  const exthw = readFileSync("apps/desktop/src/state/exthw.ts", "utf8");
+  const modal = readFileSync("apps/desktop/src/components/ExtHwLoginModal.tsx", "utf8");
+  const settings = readFileSync("apps/desktop/src/components/ExtHwSettingsSection.tsx", "utf8");
+  const types = readFileSync("packages/core/src/exthw/types.ts", "utf8");
+  assert.match(types, /authSpent\?: boolean/);
+  assert.match(exthw, /if \(cred\.authSpent\)/);
+  assert.match(exthw, /authSpent: !rotated/);
+  assert.match(modal, /authSpent: false/);
+  assert.match(modal, /await renewYuketangSessionFromStored\(\)/);
+  assert.match(settings, /await renewYuketangSessionFromStored\(\)/);
+}
+
 console.log("ykt-auth-renew-test: 全部断言通过（扫码捕获 Auth/UserID + /pc/web_login 换票 + 失败回退 + 导出迁移 + 接线）");

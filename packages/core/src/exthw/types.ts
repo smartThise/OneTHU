@@ -179,7 +179,19 @@ export interface ExtHwCreds {
   /** 登录后拼好的会话 Cookie；`phone` 仅用于设置页回填。
    *  `userId`/`auth`：扫码确认时服务端随响应下发的网页换票凭据（官方 /pc/web_login 使用）。
    *  仅新增扫码登录会写入；手工导入 Cookie 的旧用户没有这两个字段，仍按旧逻辑提示重登。 */
-  yuketang?: { cookie: string; uvId?: string; phone?: string; userId?: string; auth?: string };
+  yuketang?: {
+    cookie: string;
+    uvId?: string;
+    phone?: string;
+    /** 扫码确认时服务端下发的网页换票凭据（官方 /pc/web_login 使用）。 */
+    userId?: string;
+    auth?: string;
+    /**
+     * Auth 是否已消费。Auth 只在登录瞬间可换票（实测登录后几十秒内有效，数小时后一律 401），
+     * 换过一次即置 true，不再重复撞 /pc/web_login；新一轮扫码登录会重置为 false。
+     */
+    authSpent?: boolean;
+  };
   /** 登录后拼好的会话 Cookie；`username` 仅用于设置页回填。
    *  `via`: "cas" = 清华统一认证漫游（会话在 HttpClient 的 jar 里，cookie 可空）；
    *         "password" = TUOJ 账号密码登录。 */

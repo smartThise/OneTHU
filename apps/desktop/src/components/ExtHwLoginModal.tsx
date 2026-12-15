@@ -18,7 +18,7 @@ import { useExitPhase } from "../lib/useExitPhase.js";
 import { invoke } from "@tauri-apps/api/core";
 import { QRCodeSVG } from "qrcode.react";
 import type { YktQrPhase } from "@onethu/core";
-import { ensureExtHwCredsLoaded, extHwLogin, refreshExtHw, saveExtHwCreds } from "../state/exthw.js";
+import { ensureExtHwCredsLoaded, extHwLogin, refreshExtHw, renewYuketangSessionFromStored, saveExtHwCreds } from "../state/exthw.js";
 import { bindQrKeepAlive, createQrKeepAlive } from "../lib/qrKeepAlive.js";
 import type { QrKeepAliveController } from "../lib/qrKeepAlive.js";
 import {
@@ -74,8 +74,17 @@ export async function saveYuketang(credential: YktLoginCredential | string): Pro
       cookie,
       ...(userId ? { userId } : {}),
       ...(auth ? { auth } : {}),
+      // 新一轮登录：Auth 尚未使用，窗口从这里计时
+      authSpent: false,
     },
   });
+  // 官方网页在扫码确认后会立刻用 UserID/Auth 调 /pc/web_login 换网页会话。
+  // OneTHU 原来只在会话失效时才换，那时 Auth 早已作废（实测登录后几十秒内有效，
+  // 数小时后一律 401）。这里在登录瞬间换一次：把 App 扫码会话升级为带 csrftoken 的
+  // 网页会话，寿命从十几小时级提升到长期。
+  if (userId && auth) {
+    await renewYuketangSessionFromStored().catch(() => undefined);
+  }
   void refreshExtHw();
 }
 
