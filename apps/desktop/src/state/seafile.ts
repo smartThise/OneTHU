@@ -24,7 +24,16 @@ export interface SeafileRepo {
   id: string; name: string; mtime: number; size: number;
   repoType?: string; owner?: string; ownerName?: string; permission?: string; isVirtual?: boolean;
 }
-export interface SeafileEntry { name: string; kind: "dir" | "file"; size: number; mtime: number }
+export interface SeafileEntry {
+  name: string;
+  kind: "dir" | "file";
+  size: number;
+  mtime: number;
+  /** 内容标识（空目录可能为全 0）；旧数据/搜索结果可能缺省 */
+  id?: string;
+  /** "rw" | "r" 等当前用户权限 */
+  permission?: string;
+}
 export interface SeafileAccount { name: string; email: string; usage: number; total: number }
 
 /* ── token 配置 ── */

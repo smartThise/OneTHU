@@ -371,10 +371,17 @@ export function buildApi(pluginId: string, perms: Set<string>, options: { before
     return t;
   };
   const cloudRead = wrap({
-    repos: async () => invoke("seafile_repos", { token: await cloudToken() }) as Promise<Array<{ id: string; name: string; mtime: number; size: number }>>,
-    list: async (repoId: string, path: string) => invoke("seafile_dir", { token: await cloudToken(), repoId, path }) as Promise<Array<{ name: string; kind: "dir" | "file"; size: number; mtime: number }>>,
-    search: async (repoId: string, query: string) => invoke("seafile_search", { token: await cloudToken(), repoId, query }) as Promise<Array<{ name: string; kind: "dir" | "file"; size: number; mtime: number }>>,
+    account: async () => invoke("seafile_account", { token: await cloudToken() }) as Promise<{ name: string; email: string; usage: number; total: number }>,
+    repos: async () => invoke("seafile_repos", { token: await cloudToken() }) as Promise<Array<{ id: string; name: string; mtime: number; size: number; repoType?: string; owner?: string; ownerName?: string; permission?: string; isVirtual?: boolean }>>,
+    list: async (repoId: string, path: string) => invoke("seafile_dir", { token: await cloudToken(), repoId, path }) as Promise<Array<{ name: string; kind: "dir" | "file"; size: number; mtime: number; id: string; permission: string }>>,
+    search: async (repoId: string, query: string) => invoke("seafile_search", { token: await cloudToken(), repoId, query }) as Promise<Array<{ name: string; kind: "dir" | "file"; size: number; mtime: number; id: string; permission: string }>>,
     download: async (repoId: string, path: string) => invoke("seafile_download", { token: await cloudToken(), repoId, path }) as Promise<string>,
+    stat: async (repoId: string, path: string) => invoke("seafile_stat", { token: await cloudToken(), repoId, path }) as Promise<{ name: string; kind: "dir" | "file"; size: number; mtime: number; id: string; permission: string; lastModified: string; lastModifierName: string }>,
+    readText: async (repoId: string, path: string, maxBytes?: number) => invoke("seafile_read_text", { token: await cloudToken(), repoId, path, maxBytes: maxBytes ?? 0 }) as Promise<string>,
+    readBase64: async (repoId: string, path: string, maxBytes?: number) => invoke("seafile_read_bytes", { token: await cloudToken(), repoId, path, maxBytes: maxBytes ?? 0 }) as Promise<string>,
+    groups: async () => invoke("seafile_groups", { token: await cloudToken() }) as Promise<Array<{ id: number; name: string; owner: string; admins: string[]; createdAt: string; groupQuotaUsage: number }>>,
+    groupMembers: async (groupId: number) => invoke("seafile_group_members", { token: await cloudToken(), groupId }) as Promise<Array<{ groupId: number; name: string; email: string; contactEmail: string; loginId: string; isAdmin: boolean; role: string }>>,
+    groupLibraries: async (groupId: number) => invoke("seafile_group_libraries", { token: await cloudToken(), groupId }) as Promise<Array<{ repoId: string; repoName: string; permission: string; size: number; encrypted: boolean; ownerEmail: string; ownerName: string; ownerContactEmail: string; modifierName: string; modifierContactEmail: string; mtime: string; lastModified: string; isAdmin: boolean }>>,
   }, perms, "cloud:read");
   const cloudWrite = wrap({
     upload: async (repoId: string, parentDir: string, localPath: string, replace: boolean) => invoke("seafile_upload", { token: await cloudToken(), repoId, parentDir, localPath, replace }) as Promise<{ size: number }>,
@@ -387,6 +394,46 @@ export function buildApi(pluginId: string, perms: Set<string>, options: { before
         throw Object.assign(new Error(i18n("state.seafile.accountChanged")), { code: "CLOUD_ACCOUNT_CHANGED" });
       }
       return invoke("seafile_share", { token, repoId, path, expireDays, password: "" }) as Promise<{ link: string; token: string }>;
+    },
+    createGroup: async (name: string) => {
+      await beforeWrite?.();
+      return invoke("seafile_group_create", { token: await cloudToken(), name }) as Promise<{ id: number; name: string; owner: string; admins: string[]; createdAt: string; groupQuotaUsage: number }>;
+    },
+    createRepo: async (name: string) => {
+      await beforeWrite?.();
+      return invoke("seafile_create_repo", { token: await cloudToken(), name }) as Promise<{ id: string; name: string; owner?: string }>;
+    },
+    addGroupMembers: async (groupId: number, emails: string[]) => {
+      await beforeWrite?.();
+      return invoke("seafile_group_members_bulk", { token: await cloudToken(), groupId, emails: emails.map(String) }) as Promise<{ success?: unknown[]; failed?: Array<{ email?: string; error_msg?: string }> }>;
+    },
+    shareToGroup: async (repoId: string, groupId: number, permission: "r" | "rw" = "rw") => {
+      await beforeWrite?.();
+      return invoke("seafile_share_repo_to_group", { token: await cloudToken(), repoId, groupId, permission }) as Promise<Array<{ repoId: string; repoName: string; permission: string; ownerName: string; ownerContactEmail: string }>>;
+    },
+    setGroupAdmin: async (groupId: number, email: string, isAdmin: boolean) => {
+      await beforeWrite?.();
+      return invoke("seafile_group_set_admin", { token: await cloudToken(), groupId, email: email.trim(), isAdmin }) as Promise<Array<{ groupId: number; name: string; email: string; contactEmail: string; loginId: string; isAdmin: boolean; role: string }>>;
+    },
+    mkdir: async (repoId: string, path: string) => {
+      await beforeWrite?.();
+      return invoke("seafile_mkdir", { token: await cloudToken(), repoId, path }) as Promise<void>;
+    },
+    move: async (repoId: string, path: string, kind: "dir" | "file", dstDir: string, newName?: string) => {
+      await beforeWrite?.();
+      return invoke("seafile_move", { token: await cloudToken(), repoId, path, kind, dstRepo: repoId, dstDir, newName: newName ?? "" }) as Promise<void>;
+    },
+    remove: async (repoId: string, path: string, kind: "dir" | "file") => {
+      await beforeWrite?.();
+      return invoke("seafile_delete", { token: await cloudToken(), repoId, path, kind }) as Promise<void>;
+    },
+    writeText: async (repoId: string, parentDir: string, name: string, content: string) => {
+      await beforeWrite?.();
+      return invoke("seafile_upload_text", { token: await cloudToken(), repoId, parentDir, name, content }) as Promise<number>;
+    },
+    uploadBytes: async (repoId: string, parentDir: string, name: string, dataBase64: string, replace = true) => {
+      await beforeWrite?.();
+      return invoke("seafile_upload_bytes", { token: await cloudToken(), repoId, parentDir, name, dataBase64, replace }) as Promise<number>;
     },
   }, perms, "cloud:write");
 

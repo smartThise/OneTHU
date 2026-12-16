@@ -79,6 +79,25 @@ pub struct SeafileEntry {
     pub size: i64,
     /// 秒级时间戳
     pub mtime: i64,
+    /// 内容标识（空目录可能为全 0；文件内容变化即变化）
+    pub id: String,
+    /// "rw" | "r" 等当前用户对该条目的权限
+    pub permission: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeafileStat {
+    pub name: String,
+    /// "dir" | "file"
+    pub kind: String,
+    pub size: i64,
+    /// 秒级时间戳
+    pub mtime: i64,
+    pub id: String,
+    pub permission: String,
+    pub last_modified: String,
+    pub last_modifier_name: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -86,6 +105,94 @@ pub struct SeafileEntry {
 pub struct SeafileShare {
     pub link: String,
     pub token: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeafileGroup {
+    pub id: i64,
+    pub name: String,
+    pub owner: String,
+    pub admins: Vec<String>,
+    pub created_at: String,
+    pub group_quota_usage: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeafileGroupMember {
+    pub group_id: i64,
+    pub name: String,
+    /// Seafile 内部标识（@auth.local）；添加群组成员时使用的就是它
+    pub email: String,
+    /// 真实清华邮箱（仅展示）
+    pub contact_email: String,
+    pub login_id: String,
+    pub is_admin: bool,
+    pub role: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeafileGroupLibrary {
+    pub repo_id: String,
+    pub repo_name: String,
+    pub permission: String,
+    pub size: i64,
+    pub encrypted: bool,
+    pub owner_email: String,
+    pub owner_name: String,
+    pub owner_contact_email: String,
+    pub modifier_name: String,
+    pub modifier_contact_email: String,
+    pub mtime: String,
+    pub last_modified: String,
+    pub is_admin: bool,
+}
+
+fn parse_group_value(v: &Value) -> SeafileGroup {
+    SeafileGroup {
+        id: v.get("id").and_then(Value::as_i64).unwrap_or(0),
+        name: v.get("name").and_then(Value::as_str).unwrap_or("").into(),
+        owner: v.get("owner").and_then(Value::as_str).unwrap_or("").into(),
+        admins: v
+            .get("admins")
+            .and_then(Value::as_array)
+            .map(|arr| arr.iter().filter_map(Value::as_str).map(String::from).collect())
+            .unwrap_or_default(),
+        created_at: v.get("created_at").and_then(Value::as_str).unwrap_or("").into(),
+        group_quota_usage: v.get("group_quota_usage").and_then(Value::as_i64).unwrap_or(0),
+    }
+}
+
+fn parse_group_member(v: &Value) -> SeafileGroupMember {
+    SeafileGroupMember {
+        group_id: v.get("group_id").and_then(Value::as_i64).unwrap_or(0),
+        name: v.get("name").and_then(Value::as_str).unwrap_or("").into(),
+        email: v.get("email").and_then(Value::as_str).unwrap_or("").into(),
+        contact_email: v.get("contact_email").and_then(Value::as_str).unwrap_or("").into(),
+        login_id: v.get("login_id").and_then(Value::as_str).unwrap_or("").into(),
+        is_admin: v.get("is_admin").and_then(Value::as_bool).unwrap_or(false),
+        role: v.get("role").and_then(Value::as_str).unwrap_or("").into(),
+    }
+}
+
+fn parse_group_library(v: &Value) -> SeafileGroupLibrary {
+    SeafileGroupLibrary {
+        repo_id: v.get("repo_id").and_then(Value::as_str).unwrap_or("").into(),
+        repo_name: v.get("repo_name").and_then(Value::as_str).unwrap_or("").into(),
+        permission: v.get("permission").and_then(Value::as_str).unwrap_or("").into(),
+        size: v.get("size").and_then(Value::as_i64).unwrap_or(0),
+        encrypted: v.get("encrypted").and_then(Value::as_bool).unwrap_or(false),
+        owner_email: v.get("owner_email").and_then(Value::as_str).unwrap_or("").into(),
+        owner_name: v.get("owner_name").and_then(Value::as_str).unwrap_or("").into(),
+        owner_contact_email: v.get("owner_contact_email").and_then(Value::as_str).unwrap_or("").into(),
+        modifier_name: v.get("modifier_name").and_then(Value::as_str).unwrap_or("").into(),
+        modifier_contact_email: v.get("modifier_contact_email").and_then(Value::as_str).unwrap_or("").into(),
+        mtime: v.get("mtime").and_then(Value::as_str).unwrap_or("").into(),
+        last_modified: v.get("last_modified").and_then(Value::as_str).unwrap_or("").into(),
+        is_admin: v.get("is_admin").and_then(Value::as_bool).unwrap_or(false),
+    }
 }
 
 /* ═══════════════ 命令 ═══════════════ */
@@ -198,6 +305,184 @@ pub async fn seafile_create_repo(token: String, name: String) -> Result<SeafileR
     })
 }
 
+/// 当前账号所在的群组列表（GET /api/v2.1/groups/）
+#[tauri::command]
+pub async fn seafile_groups(token: String) -> Result<Vec<SeafileGroup>, String> {
+    let v: Value = check(
+        client()?
+            .get(format!("{BASE}/api/v2.1/groups/"))
+            .bearer_auth(token)
+            .send()
+            .await.map_err(|e| e.to_string())?,
+    )
+    .await?
+    .json()
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(v.as_array().map(|arr| arr.iter().map(parse_group_value).collect()).unwrap_or_default())
+}
+
+/// 创建群组（POST /api/v2.1/groups/，表单 name；清华实例仅接受 ASCII 群组名）
+#[tauri::command]
+pub async fn seafile_group_create(token: String, name: String) -> Result<SeafileGroup, String> {
+    let n = name.trim();
+    if n.is_empty() {
+        return Err("群组名不能为空".into());
+    }
+    let v: Value = check(
+        client()?
+            .post(format!("{BASE}/api/v2.1/groups/"))
+            .bearer_auth(token)
+            .form(&[("name", n)])
+            .send()
+            .await.map_err(|e| e.to_string())?,
+    )
+    .await?
+    .json()
+    .await
+    .map_err(|e| e.to_string())?;
+    let g = parse_group_value(&v);
+    if g.id == 0 {
+        return Err("云盘已接收建群请求但未返回群组标识".into());
+    }
+    Ok(g)
+}
+
+/// 群组成员列表（GET /api/v2.1/groups/{group_id}/members/）
+#[tauri::command]
+pub async fn seafile_group_members(token: String, group_id: i64) -> Result<Vec<SeafileGroupMember>, String> {
+    let v: Value = check(
+        client()?
+            .get(format!("{BASE}/api/v2.1/groups/{group_id}/members/"))
+            .bearer_auth(token)
+            .send()
+            .await.map_err(|e| e.to_string())?,
+    )
+    .await?
+    .json()
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(v.as_array().map(|arr| arr.iter().map(parse_group_member).collect()).unwrap_or_default())
+}
+
+/// 批量添加群组成员（POST /api/v2.1/groups/{group_id}/members/bulk/，form emails 逗号分隔）
+/// emails 必须是成员的内部 @auth.local 标识（contact_email/学号不被服务端识别）。
+/// 返回服务端原始结果 { success: [...], failed: [...] }。
+#[tauri::command]
+pub async fn seafile_group_members_bulk(token: String, group_id: i64, emails: Vec<String>) -> Result<Value, String> {
+    let list: Vec<String> = emails
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if list.is_empty() {
+        return Err("成员账号列表不能为空".into());
+    }
+    let joined = list.join(",");
+    let v: Value = check(
+        client()?
+            .post(format!("{BASE}/api/v2.1/groups/{group_id}/members/bulk/"))
+            .bearer_auth(token)
+            .form(&[("emails", joined.as_str())])
+            .send()
+            .await.map_err(|e| e.to_string())?,
+    )
+    .await?
+    .json()
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(v)
+}
+
+/// 设置/取消群组成员的管理员身份（PUT /api/v2.1/groups/{group_id}/members/{email}/，form is_admin）
+/// 仅群组 Owner/Admin 可调用；成功后回查成员列表并返回最新列表，避免静默失败。
+#[tauri::command]
+pub async fn seafile_group_set_admin(
+    token: String,
+    group_id: i64,
+    email: String,
+    is_admin: bool,
+) -> Result<Vec<SeafileGroupMember>, String> {
+    let em = email.trim();
+    if em.is_empty() {
+        return Err("成员账号标识不能为空".into());
+    }
+    let enc = em.replace('@', "%40");
+    let resp = client()?
+        .put(format!("{BASE}/api/v2.1/groups/{group_id}/members/{enc}/"))
+        .bearer_auth(&token)
+        .form(&[("is_admin", if is_admin { "true" } else { "false" })])
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = resp.status();
+    if !status.is_success() {
+        let body = resp.text().await.unwrap_or_default();
+        let msg: String = body.chars().take(160).collect();
+        if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+            return Err(format!("设置云盘管理员失败（HTTP {}）：需要群组 Owner/Admin 权限。{}", status.as_u16(), msg));
+        }
+        return Err(format!("设置云盘管理员失败（HTTP {}）：{}", status.as_u16(), msg));
+    }
+    let members = seafile_group_members(token, group_id).await?;
+    match members.iter().find(|m| m.email.eq_ignore_ascii_case(em)) {
+        Some(m) if m.is_admin == is_admin => Ok(members),
+        Some(m) => Err(format!(
+            "云盘已响应请求，但管理员状态未变化（当前 is_admin={}, role={}）",
+            m.is_admin, m.role
+        )),
+        None => Err("云盘已响应请求，但未在群组成员中找到该账号".into()),
+    }
+}
+
+/// 群组内的资料库列表（GET /api/v2.1/groups/{group_id}/libraries/）
+#[tauri::command]
+pub async fn seafile_group_libraries(token: String, group_id: i64) -> Result<Vec<SeafileGroupLibrary>, String> {
+    let v: Value = check(
+        client()?
+            .get(format!("{BASE}/api/v2.1/groups/{group_id}/libraries/"))
+            .bearer_auth(token)
+            .send()
+            .await.map_err(|e| e.to_string())?,
+    )
+    .await?
+    .json()
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(v.as_array().map(|arr| arr.iter().map(parse_group_library).collect()).unwrap_or_default())
+}
+
+/// 把资料库共享给群组：必须使用旧接口 PUT /api2/shared-repos/{repo_id}/?share_type=group...
+/// （实测 v2.1 同名接口返回 success 但不生效），共享后回查群组资料库列表确认。
+#[tauri::command]
+pub async fn seafile_share_repo_to_group(
+    token: String,
+    repo_id: String,
+    group_id: i64,
+    permission: String,
+) -> Result<Vec<SeafileGroupLibrary>, String> {
+    let perm = permission.trim();
+    let perm = if perm.is_empty() { "rw" } else { perm };
+    if perm != "r" && perm != "rw" {
+        return Err("群组共享权限只能是 r 或 rw".into());
+    }
+    let gid = group_id.to_string();
+    check(
+        client()?
+            .put(format!("{BASE}/api2/shared-repos/{repo_id}/"))
+            .bearer_auth(&token)
+            .query(&[("share_type", "group"), ("group_id", gid.as_str()), ("permission", perm)])
+            .send()
+            .await.map_err(|e| e.to_string())?,
+    )
+    .await?;
+    let libs = seafile_group_libraries(token, group_id).await?;
+    if !libs.iter().any(|l| l.repo_id == repo_id) {
+        return Err("共享请求已发送，但群组资料库列表中未找到该库；请确认当前账号拥有该群组的管理权限".into());
+    }
+    Ok(libs)
+}
+
 /// 目录浏览。path 形如 "/" 或 "/课件/第一周"
 #[tauri::command]
 pub async fn seafile_dir(token: String, repo_id: String, path: String) -> Result<Vec<SeafileEntry>, String> {
@@ -224,6 +509,8 @@ pub async fn seafile_dir(token: String, repo_id: String, path: String) -> Result
             },
             size: e.get("size").and_then(|x| x.as_i64()).unwrap_or(0),
             mtime: e.get("mtime").and_then(|x| x.as_i64()).unwrap_or(0),
+            id: e.get("id").and_then(|x| x.as_str()).unwrap_or("").into(),
+            permission: e.get("permission").and_then(|x| x.as_str()).unwrap_or("").into(),
         })
         .collect();
     // 目录在前；同类内按 mtime 倒序（最新最上——对齐网页端「最近修改」预期：
@@ -235,6 +522,34 @@ pub async fn seafile_dir(token: String, repo_id: String, path: String) -> Result
     });
     out.dedup_by(|a, b| a.name == b.name);
     Ok(out)
+}
+
+/// 文件/目录元数据（基线比对与变更检测）：GET /api2/repos/<id>/file/detail/?p=/path
+#[tauri::command]
+pub async fn seafile_stat(token: String, repo_id: String, path: String) -> Result<SeafileStat, String> {
+    let p = if path.starts_with('/') { path } else { format!("/{path}") };
+    let v: Value = check(
+        client()?
+            .get(format!("{BASE}/api2/repos/{repo_id}/file/detail/"))
+            .bearer_auth(token)
+            .query(&[("p", p.as_str())])
+            .send()
+            .await.map_err(|e| e.to_string())?,
+    )
+    .await?
+    .json()
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(SeafileStat {
+        name: v.get("name").and_then(|x| x.as_str()).unwrap_or("").into(),
+        kind: if v.get("type").and_then(|x| x.as_str()) == Some("dir") { "dir".into() } else { "file".into() },
+        size: v.get("size").and_then(|x| x.as_i64()).unwrap_or(-1),
+        mtime: v.get("mtime").and_then(|x| x.as_i64()).unwrap_or(0),
+        id: v.get("id").and_then(|x| x.as_str()).unwrap_or("").into(),
+        permission: v.get("permission").and_then(|x| x.as_str()).unwrap_or("").into(),
+        last_modified: v.get("last_modified").and_then(|x| x.as_str()).unwrap_or("").into(),
+        last_modifier_name: v.get("last_modifier_name").and_then(|x| x.as_str()).unwrap_or("").into(),
+    })
 }
 
 /// 下载到设置中的下载目录（Content-Disposition 真名优先；同 lib.rs download_file 约定）
@@ -330,6 +645,33 @@ async fn seafile_upload_inner(
 pub async fn seafile_upload_text(token:String, repo_id:String, parent_dir:String, name:String, content:String)->Result<i64,String>{
     if content.len()>2*1024*1024 || name.is_empty() || name.contains('/') || name.contains('\\') || name==".." {return Err("上传文本或文件名无效".into());}
     seafile_upload_data(&token,&repo_id,&parent_dir,name,content.into_bytes(),true).await
+}
+
+/// 通过 base64 写入二进制文件（插件上传课件/资料/附件用；上限 20MB）。
+#[tauri::command]
+pub async fn seafile_upload_bytes(
+    token: String,
+    repo_id: String,
+    parent_dir: String,
+    name: String,
+    data_base64: String,
+    replace: bool,
+) -> Result<i64, String> {
+    let n = name.trim();
+    if n.is_empty() || n.contains('/') || n.contains('\\') || n == "." || n == ".." {
+        return Err("文件名无效".into());
+    }
+    if data_base64.len() > 28 * 1024 * 1024 {
+        return Err("文件过大（上限 20MB）".into());
+    }
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data_base64.as_bytes())
+        .map_err(|e| format!("文件内容解码失败：{e}"))?;
+    if bytes.len() > 20 * 1024 * 1024 {
+        return Err("文件过大（上限 20MB）".into());
+    }
+    seafile_upload_data(&token, &repo_id, &parent_dir, n.to_string(), bytes, replace).await
 }
 /// Portable wallpaper archives have a separate memory budget and never leave a
 /// second copy of personal media in the temporary download directory.
@@ -714,6 +1056,8 @@ pub async fn seafile_search(token: String, repo_id: String, query: String) -> Re
                 },
                 size: e.get("size").and_then(|x| x.as_i64()).unwrap_or(0),
                 mtime,
+                id: e.get("id").and_then(|x| x.as_str()).unwrap_or("").into(),
+                permission: e.get("permission").and_then(|x| x.as_str()).unwrap_or("").into(),
             }
         })
         .collect())
@@ -780,6 +1124,21 @@ pub async fn seafile_read_bytes(
     }
     use base64::Engine as _;
     Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
+}
+
+/// 读 UTF-8 文本到内存（插件读取 JSON/Markdown 数据文件用；不落盘）。
+/// max_bytes ≤0 时默认 2MB，防止大文件把 WebView 拖死。
+#[tauri::command]
+pub async fn seafile_read_text(
+    token: String,
+    repo_id: String,
+    path: String,
+    max_bytes: i64,
+) -> Result<String, String> {
+    let p = if path.starts_with('/') { path } else { format!("/{path}") };
+    let limit = if max_bytes > 0 { max_bytes } else { 2 * 1024 * 1024 };
+    let (bytes, _) = fetch_file_bytes(&token, &repo_id, &p, Some(limit as u64)).await?;
+    String::from_utf8(bytes).map_err(|_| "文件不是 UTF-8 文本".to_string())
 }
 
 /// 取文件真字节（download / read_bytes 共用）：GET /api2/repos/<id>/file/?p=…&dl=1。

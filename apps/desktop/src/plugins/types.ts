@@ -415,18 +415,52 @@ export interface OnethuApi {
     send(to: string, cc: string, subject: string, body: string): Promise<{ sent: true }>;
   };
   cloud: {
-    /** 资料库列表 */
-    repos(): Promise<Array<{ id: string; name: string; mtime: number; size: number }>>;
-    /** 目录内容 */
-    list(repoId: string, path: string): Promise<Array<{ name: string; kind: "dir" | "file"; size: number; mtime: number }>>;
+    /** 当前云盘账号信息（email 为内部不透明标识，可用于成员身份匹配） */
+    account(): Promise<{ name: string; email: string; usage: number; total: number }>;
+    /** 资料库列表（含共享给我的库；repoType 可为 mine/shared/group/org） */
+    repos(): Promise<Array<{ id: string; name: string; mtime: number; size: number; repoType?: string; owner?: string; ownerName?: string; permission?: string; isVirtual?: boolean }>>;
+    /** 目录内容（id 为内容标识，空目录可能全 0；permission 为当前用户权限） */
+    list(repoId: string, path: string): Promise<Array<{ name: string; kind: "dir" | "file"; size: number; mtime: number; id?: string; permission?: string }>>;
     /** 库内搜索（文件名） */
-    search(repoId: string, query: string): Promise<Array<{ name: string; kind: "dir" | "file"; size: number; mtime: number }>>;
+    search(repoId: string, query: string): Promise<Array<{ name: string; kind: "dir" | "file"; size: number; mtime: number; id?: string; permission?: string }>>;
     /** 下载到 ~/Downloads，返回本地路径 */
     download(repoId: string, path: string): Promise<string>;
+    /** 读取文件元数据（基线比对/变更检测） */
+    stat(repoId: string, path: string): Promise<{ name: string; kind: "dir" | "file"; size: number; mtime: number; id: string; permission: string; lastModified: string; lastModifierName: string }>;
+    /** 读取 UTF-8 文本文件到内存（不超过 maxBytes，缺省 2MB） */
+    readText(repoId: string, path: string, maxBytes?: number): Promise<string>;
+    /** 读取二进制文件到内存（返回 base64；不超过 maxBytes，缺省 8MB） */
+    readBase64(repoId: string, path: string, maxBytes?: number): Promise<string>;
     /** 上传（localPath 支持 ~） */
     upload(repoId: string, parentDir: string, localPath: string, replace: boolean): Promise<{ size: number }>;
     /** 分享链接（expireDays=0 永久） */
     share(repoId: string, path: string, expireDays: number): Promise<{ link: string; token: string }>;
+    /** 递归建目录（已存在则静默成功） */
+    mkdir(repoId: string, path: string): Promise<void>;
+    /** 移动/重命名（newName 非空时同时改名） */
+    move(repoId: string, path: string, kind: "dir" | "file", dstDir: string, newName?: string): Promise<void>;
+    /** 删除文件或目录（目录递归删除，需调用方确认） */
+    remove(repoId: string, path: string, kind: "dir" | "file"): Promise<void>;
+    /** 写入文本文件到 parentDir/name（覆盖已存在同名文件） */
+    writeText(repoId: string, parentDir: string, name: string, content: string): Promise<number>;
+    /** 以 base64 上传二进制文件到 parentDir/name（上限 20MB；replace 缺省 true） */
+    uploadBytes(repoId: string, parentDir: string, name: string, dataBase64: string, replace?: boolean): Promise<number>;
+    /** 当前账号所在群组列表 */
+    groups(): Promise<Array<{ id: number; name: string; owner: string; admins: string[]; createdAt: string; groupQuotaUsage: number }>>;
+    /** 群组成员列表（email 为内部 @auth.local 标识；contactEmail 为真实清华邮箱，仅展示） */
+    groupMembers(groupId: number): Promise<Array<{ groupId: number; name: string; email: string; contactEmail: string; loginId: string; isAdmin: boolean; role: string }>>;
+    /** 群组内资料库列表 */
+    groupLibraries(groupId: number): Promise<Array<{ repoId: string; repoName: string; permission: string; size: number; encrypted: boolean; ownerEmail: string; ownerName: string; ownerContactEmail: string; modifierName: string; modifierContactEmail: string; mtime: string; lastModified: string; isAdmin: boolean }>>;
+    /** 创建群组（清华云盘 API 仅允许 ASCII 群组名）；需要当前账号具备建群权限 */
+    createGroup(name: string): Promise<{ id: number; name: string; owner: string; admins: string[]; createdAt: string; groupQuotaUsage: number }>;
+    /** 创建空资料库 */
+    createRepo(name: string): Promise<{ id: string; name: string; owner?: string }>;
+    /** 批量添加群组成员；emails 必须传内部 @auth.local 标识（contactEmail/学号会 404） */
+    addGroupMembers(groupId: number, emails: string[]): Promise<{ success?: unknown[]; failed?: Array<{ email?: string; error_msg?: string }> }>;
+    /** 把资料库共享给群组（共享成功后返回群组资料库列表）；需要当前账号具备群组管理权限 */
+    shareToGroup(repoId: string, groupId: number, permission?: "r" | "rw"): Promise<Array<{ repoId: string; repoName: string; permission: string; ownerName: string; ownerContactEmail: string }>>;
+    /** 设置/取消群组成员的管理员身份（仅群组 Owner/Admin 可调用）；返回最新成员列表 */
+    setGroupAdmin(groupId: number, email: string, isAdmin: boolean): Promise<Array<{ groupId: number; name: string; email: string; contactEmail: string; loginId: string; isAdmin: boolean; role: string }>>;
   };
   memory: {
     /** 四段检索（无向量）：query 空格分词 + tags/type/folder 过滤 → 命中列表 */
