@@ -23,7 +23,7 @@ jni = "0.21"
 encoding_rs = "0.8"
 # protocol-asset：壁纸存档（local:<路径>）经 convertFileSrc 走 asset:// 通道渲染 —— 缺它
 # 视频/图片一片空白（2026-10-15 用户实测：dataURL 时代还能播，落盘后反而不能播）
-tauri = { version = "2", features = ["devtools", "macos-private-api", "protocol-asset"] }
+tauri = { version = "2", features = ["devtools", "macos-private-api", "protocol-asset", "tray-icon"] }
 # 外链走系统浏览器：webview 内 window.open/<a target=_blank> 均无效
 tauri-plugin-opener = "2"
 tauri-plugin-onethu-calendar = { path = "plugins/onethu-calendar" }

@@ -26,6 +26,8 @@ mod harness_embed;
 mod overlay_win;
 #[cfg(desktop)]
 mod desktop_lifecycle;
+#[cfg(target_os = "windows")]
+mod tray;
 mod updater;
 mod ws_bridge;
 mod plugins;
@@ -4522,6 +4524,11 @@ let builder = tauri::Builder::default();
             // 「点通知把应用冷启动」的那条路径，晚一步这次点击的落点就丢了。
             #[cfg(desktop)]
             notify::init();
+            // Windows 系统托盘：常驻图标 + 主窗口关闭到托盘 + 悬浮球显示/隐藏开关。
+            #[cfg(target_os = "windows")]
+            if let Err(error) = tray::setup(app.handle()) {
+                crate::debug_log_line(&format!("[TRAY] 初始化失败：{error}"));
+            }
             // cookie 仓持久化：启动回种 + 30s 周期落盘（dirty 才写）
             {
                 let handle = app.handle().clone();

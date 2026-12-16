@@ -11,7 +11,7 @@ import { t as i18n, useLocale as useUiLocale } from "../i18n/index.js";
 import { defineSearchRows } from "../state/searchRows.js";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Btn, SettingsList, SettingsRow, Switch } from "@onethu/gui";
-import { isOverlayClosedByUser, overlayHide, setOverlayClosedByUser, overlayShow, overlaySupported, syncOverlayPreference } from "../lib/overlay.js";
+import { isOverlayClosedByUser, onOverlayVisibilityChange, overlayHide, setOverlayClosedByUser, overlayShow, overlaySupported, syncOverlayPreference } from "../lib/overlay.js";
 import { hasOverlayPermission, requestOverlayPermission } from "../lib/overlayAndroid.js";
 import { isAndroidNavigator } from "../lib/androidHost.js";
 import { goOhRow } from "./OhSettingsPage.js";
@@ -55,6 +55,9 @@ export function OverlaySettingsSection(): ReactNode {
       }
     })();
   }, []);
+
+  /* 托盘菜单等原生入口改变悬浮球显隐时，同步设置页开关状态 */
+  useEffect(() => onOverlayVisibilityChange((visible) => setOpen(visible)), []);
 
   const toggle = useCallback(async (next: boolean): Promise<void> => {
     setBusy(true);
