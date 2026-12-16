@@ -2,7 +2,7 @@
 
 中文 · [English](en/plugin-development.md)
 
-> 0.11 现行入口：管理页为「我的 → 插件」，完整模式开放插件管理；接口全集以 [生成 API 清单](api-surface.md) 为准（36 个命名空间、255 个方法入口）。下文保留协议、清单与历史版本示例；旧页面名称不代表当前导航，示例需要按现行类型与权限检查。JS 插件与 Rust sidecar 为受信代码，API 门禁不等于代码沙箱；QuickJS 技能运行时是另一条受限执行路径，见 [OH / 清小搭](oh-and-xiaoda.md)。
+> 0.11 现行入口：管理页为「我的 → 插件」，完整模式开放插件管理；接口全集以 [生成 API 清单](api-surface.md) 为准（42 个命名空间、319 个方法入口）。下文保留协议、清单与历史版本示例；旧页面名称不代表当前导航，示例需要按现行类型与权限检查。JS 插件与 Rust sidecar 为受信代码，API 门禁不等于代码沙箱；QuickJS 技能运行时是另一条受限执行路径，见 [OH / 清小搭](oh-and-xiaoda.md)。
 
 
 > 最后更新：2026-10-15 01:33
@@ -323,7 +323,7 @@ ctx.registerCommand({ id: "today", title: "今日概览" }, async () => ({
 |---|---|---|
 | `ui.toast(text)` | `ui` | 底部提示 3 秒 |
 | `ui.confirm(msg, {danger?, title?, confirmText?})` | `ui` | 应用内确认弹窗（Promise 化）；危险样式传 `{danger: true}`，**并应显式提供 `title` 与 `confirmText`**——宿主兜底文案为通用措辞，多场景共用同一句会削弱提示的针对性 |
-| `ui.form(title, fields)` | `ui` | 通用表单弹窗：text/textarea/password/select 字段，resolve 键值对象（取消为 null） |
+| `ui.form(title, fields)` | `ui` | 通用表单弹窗：text/textarea/password/select/date/time/tags/multi-select 字段，resolve 键值对象（取消为 null） |
 | `ui.clipboard.write(text)` | `ui` | 写剪贴板 |
 | `ui.clipboard.read()` | `clipboard:read` | 读剪贴板（敏感权限，单列） |
 
@@ -342,6 +342,18 @@ ctx.registerCommand({ id: "book", title: "预订研讨间" }, async () => {
   // …执行预订
 });
 ```
+
+表单字段（`FormField`）速查：
+
+| 字段 | 说明 |
+|---|---|
+| `kind` | `text`（缺省）/ `textarea` / `password` / `select` / `date` / `time` / `tags` / `multi-select` |
+| `label` / `placeholder` / `hint` | 支持 `UiText`（纯字符串或 `msg("key")` 描述符），打开期间切换界面语言会原地更新 |
+| `default` / `required` / `options` | 默认值、必填校验、下拉或多选选项 |
+| `rows` | `textarea` 行数（缺省 8） |
+| `hintByValue` | `{ 选中值: 说明 }`，随字段当前值动态显示说明（如活动模板描述） |
+| `autoFillByValue` | `{ 选中值: { 其他字段key: 值 } }`，选中后自动回填其他字段 |
+| `weeks` | 仅 `date` 字段：传入学期周历 `[{ termId, name, weeks: [{ week, current?, exam?, days: [{ ymd, label, weekday, today?, holiday? }] }] }]`，宿主渲染「第 N 周 / 星期几」可视化选择器；**不传或为空时退回原生日期输入**，不会自行猜测周次 |
 
 ### 6.3 自建功能页（tab）与自由渲染
 
@@ -607,6 +619,38 @@ const font = await ctx.onethu.fonts.system("KaiTi"); // 也接受 "楷体" / "ST
 
 **实现提示**：系统字体 10MB+，不要每次抽取都读；按字体族缓存，且只在检测到"简单
 TrueType + 无 ToUnicode + FontFile2"的字体时才请求宿主。
+
+### 6.9 插件只读日历源（`cal:source`）
+
+插件可向 OneTHU 日程页与 `cal.agenda` 提供**只读**日程来源（如班级活动/班委会），事件只合并展示，
+不写入用户的云日历或本地 CalDAV：
+
+```js
+// manifest.permissions 需声明 "cal:source"
+const dispose = ctx.registerCalendarSource({
+  id: "class",                       // 插件内唯一；同 id 重复注册覆盖
+  title: "班级日程",                  // 来源名称（展示用，由插件提供）
+  color: "#7c3aed",
+  // 返回指定日期范围内的事件；可同步返回或返回 Promise
+  getEvents: async ({ startYmd, endYmd }) => [
+    { uid: "evt-1", title: "主题团日", start: "2026-12-25T19:00:00+08:00", end: "2026-12-25T21:00:00+08:00", location: "大礼堂" },
+    { uid: "evt-2", title: "班会", start: "2026-12-28", end: "2026-12-28", allDay: true },
+  ],
+  // 可选：缓存过期或用户刷新时后台调用，用于拉取最新数据后再由宿主调用 getEvents
+  refresh: async ({ startYmd, endYmd, force }) => { /* 拉取远端数据到插件内存 */ },
+  // 可选：返回取消订阅函数；插件数据变化时调用 cb 通知宿主重新同步
+  subscribeChange: (cb) => { /* ... */ return () => {}; },
+});
+```
+
+| 规则 | 说明 |
+|---|---|
+| 权限 | 需 `cal:source`；`registerCalendarSource` 未声明权限会抛 `PluginPermissionError` |
+| 只读 | 事件只展示与进入 `cal.agenda`/日程时间轴/列表，不支持在宿主侧编辑、删除或同步到其他日历 |
+| 数据形状 | 每项含 `title` 与 `start`（ISO 时间或 `YYYY-MM-DD`），可选 `end`/`allDay`/`location`/`note`/`color`/`uid`；缺 `end` 时全天按 1 天、定时按 45 分钟补齐 |
+| 生命周期 | 返回值即清理函数；插件停用/卸载时宿主自动注销该插件的全部来源，样式与订阅一并释放 |
+| 失败处理 | `getEvents` 超时（6s）或异常只记录该来源错误，不影响其他来源；`refresh` 超时 15s，同一来源 5 分钟内不重复触发（`force` 除外） |
+| 时区 | 定时事件的日期/时间按 `Asia/Shanghai` 展示 |
 
 ## 7. 接入新的清华服务
 

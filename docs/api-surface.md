@@ -4,7 +4,7 @@
 
 > 此表由 `node tools/docs-api-surface.mjs` 从 `OnethuApi` 声明生成。
 
-当前声明包含 **36 个命名空间、259 个方法入口**，含嵌套调用入口。语义、示例与权限模型见 [API 参考](api-reference.md) 和 [插件开发指南](plugin-development.md)。权限列只列出门面中可直接识别的字面量校验；其余方法须结合门面上下文核对，不代表免授权。
+当前声明包含 **42 个命名空间、319 个方法入口**，含嵌套调用入口。语义、示例与权限模型见 [API 参考](api-reference.md) 和 [插件开发指南](plugin-development.md)。权限列只列出门面中可直接识别的字面量校验；其余方法须结合门面上下文核对，不代表免授权。
 
 接口声明是类型契约；平台能力、当前模式、登录状态和服务端权限仍可能限制实际调用。声明中的复合参数与返回类型按原样保留。
 
@@ -20,6 +20,61 @@
 | 调用 | 权限 | 声明 |
 |---|---|---|
 | `user.info` | 见门面实现 | `info(): Promise<import("@onethu/core").BasicUserInfo>;` |
+
+## contacts
+
+| 调用 | 权限 | 声明 |
+|---|---|---|
+| `contacts.list` | 见门面实现 | `list(query?: string, kind?: "personal" &#124; "organization" &#124; "all"): Promise<unknown>;` |
+| `contacts.get` | 见门面实现 | `get(id: string): Promise<unknown>;` |
+
+## organizations
+
+| 调用 | 权限 | 声明 |
+|---|---|---|
+| `organizations.list` | 见门面实现 | `list(query?: string): Promise<unknown>;` |
+| `organizations.get` | 见门面实现 | `get(id: string): Promise<unknown>;` |
+| `organizations.create` | 见门面实现 | `create(name: string, brief?: string): Promise<unknown>;` |
+| `organizations.update` | 见门面实现 | `update(id: string, patch: { name?: string; brief?: string }): Promise<unknown>;` |
+| `organizations.saveProject` | 见门面实现 | `saveProject(id: string, name: string, description: string, status: "planned" &#124; "active" &#124; "done", owner: string, projectId?: string): Promise<unknown>;` |
+| `organizations.removeProject` | 见门面实现 | `removeProject(id: string, projectId: string): Promise<unknown>;` |
+| `organizations.saveAnnouncement` | 见门面实现 | `saveAnnouncement(id: string, title: string, body: string, pinned?: boolean, announcementId?: string): Promise<unknown>;` |
+| `organizations.removeAnnouncement` | 见门面实现 | `removeAnnouncement(id: string, announcementId: string): Promise<unknown>;` |
+
+## xiaoda
+
+| 调用 | 权限 | 声明 |
+|---|---|---|
+| `xiaoda.status` | 见门面实现 | `status(): Promise<unknown>;` |
+| `xiaoda.agents` | 见门面实现 | `agents(): Promise<unknown>;` |
+| `xiaoda.models` | 见门面实现 | `models(): Promise<unknown>;` |
+| `xiaoda.balance` | 见门面实现 | `balance(): Promise<unknown>;` |
+| `xiaoda.conversations` | 见门面实现 | `conversations(page?: number): Promise<unknown>;` |
+| `xiaoda.conversation` | 见门面实现 | `conversation(id: string): Promise<unknown>;` |
+| `xiaoda.skills` | 见门面实现 | `skills(query?: string, page?: number): Promise<unknown>;` |
+| `xiaoda.skill` | 见门面实现 | `skill(id: string): Promise<unknown>;` |
+| `xiaoda.installed` | 见门面实现 | `installed(): Promise<unknown>;` |
+| `xiaoda.importSkill` | 见门面实现 | `importSkill(id: string): Promise<unknown>;` |
+| `xiaoda.enableSkill` | 见门面实现 | `enableSkill(id: string, enabled: boolean): Promise<unknown>;` |
+| `xiaoda.removeSkill` | 见门面实现 | `removeSkill(id: string): Promise<unknown>;` |
+| `xiaoda.ask` | 见门面实现 | `ask(agentId: string, question: string): Promise<unknown>;` |
+
+## vault
+
+| 调用 | 权限 | 声明 |
+|---|---|---|
+| `vault.list` | 见门面实现 | `list(): Promise<unknown>;` |
+| `vault.items` | 见门面实现 | `items(id: string): Promise<unknown>;` |
+| `vault.item` | 见门面实现 | `item(id: string, itemId: string): Promise<unknown>;` |
+| `vault.readText` | 见门面实现 | `readText(id: string, itemId: string, offset?: number, maxChars?: number): Promise<unknown>;` |
+| `vault.create` | 见门面实现 | `create(name: string): Promise<unknown>;` |
+| `vault.rename` | 见门面实现 | `rename(id: string, name: string): Promise<unknown>;` |
+| `vault.addText` | 见门面实现 | `addText(id: string, title: string, text: string): Promise<unknown>;` |
+| `vault.addAtom` | 见门面实现 | `addAtom(id: string, kind: string, key: string): Promise<unknown>;` |
+| `vault.addFile` | 见门面实现 | `addFile(id: string, repoId: string, path: string): Promise<unknown>;` |
+| `vault.removeItem` | 见门面实现 | `removeItem(id: string, itemId: string): Promise<unknown>;` |
+| `vault.share` | 见门面实现 | `share(id: string): Promise<unknown>;` |
+| `vault.importCode` | 见门面实现 | `importCode(code: string): Promise<unknown>;` |
 
 ## info
 
@@ -43,6 +98,12 @@
 | `info.physicalExam` | 见门面实现 | `physicalExam(): Promise<Array<[string, string]>>;` |
 | `info.assessmentList` | 见门面实现 | `assessmentList(): Promise<Array<[string, boolean, string]>>;` |
 
+## fonts
+
+| 调用 | 权限 | 声明 |
+|---|---|---|
+| `fonts.system` | `font:read` | `system(family: string): Promise<{ family: string; path: string; b64: string } &#124; null>;` |
+
 ## learn
 
 | 调用 | 权限 | 声明 |
@@ -54,7 +115,6 @@
 | `learn.files` | 见门面实现 | `files(courseId: string, semesterId?: string): Promise<import("@onethu/core").CourseFile[]>;` |
 | `learn.download` | 见门面实现 | `download(fileId: string, filename?: string): Promise<string>;` |
 | `learn.fileContent` | 见门面实现 | `fileContent(fileId: string, filename?: string): Promise<{ name: string; mime: string; size: number; b64: string }>;` |
-| `fonts.system` | `font:read` | `system(family: string): Promise<{ family: string; path: string; b64: string } | null>;` |
 | `learn.reply` | `learn:write` | `reply(wlkcid: string, threadId: string, content: string): Promise<void>;` |
 | `learn.post` | `learn:write` | `post(wlkcid: string, bqid: string, title: string, html: string): Promise<void>;` |
 | `learn.bbsBoards` | 见门面实现 | `bbsBoards(wlkcid: string): Promise<import("@onethu/core").LearnBbsBoard[]>;` |
@@ -86,7 +146,7 @@
 
 | 调用 | 权限 | 声明 |
 |---|---|---|
-| `cal.agenda` | `cal:read` | `agenda(startYmd?: string, endYmd?: string): Promise<Array<{ uid: string; title: string; date: string; start: string; end: string; allDay: boolean; location?: string; note?: string; source: "cloud" &#124; "local"; }>>;` |
+| `cal.agenda` | `cal:read` | `agenda(startYmd?: string, endYmd?: string): Promise<Array<{ uid: string; title: string; date: string; start: string; end: string; allDay: boolean; location?: string; note?: string; source: "cloud" &#124; "local" &#124; "plugin" &#124; "hw" &#124; "hw-ext"; sourceTitle?: string; }>>;` |
 | `cal.add` | `cal:write` | `add(title: string, dateYmd: string, startHm: string, endHm: string, opts?: { location?: string; note?: string; allDay?: boolean; local?: boolean; }): Promise<{ uid: string; where: "cloud" &#124; "local" }>;` |
 | `cal.edit` | `cal:write` | `edit(uid: string, ch: { title?: string; date?: string; start?: string; end?: string; location?: string; note?: string; allDay?: boolean; toCloud?: boolean; }): Promise<{ uid: string; where: "cloud" &#124; "local" }>;` |
 | `cal.remove` | `cal:write` | `remove(uid: string): Promise<{ removed: true }>;` |
@@ -104,12 +164,29 @@
 
 | 调用 | 权限 | 声明 |
 |---|---|---|
-| `cloud.repos` | 见门面实现 | `repos(): Promise<Array<{ id: string; name: string; mtime: number; size: number }>>;` |
-| `cloud.list` | 见门面实现 | `list(repoId: string, path: string): Promise<Array<{ name: string; kind: "dir" &#124; "file"; size: number; mtime: number }>>;` |
-| `cloud.search` | 见门面实现 | `search(repoId: string, query: string): Promise<Array<{ name: string; kind: "dir" &#124; "file"; size: number; mtime: number }>>;` |
+| `cloud.account` | 见门面实现 | `account(): Promise<{ name: string; email: string; usage: number; total: number }>;` |
+| `cloud.repos` | 见门面实现 | `repos(): Promise<Array<{ id: string; name: string; mtime: number; size: number; repoType?: string; owner?: string; ownerName?: string; permission?: string; isVirtual?: boolean }>>;` |
+| `cloud.list` | 见门面实现 | `list(repoId: string, path: string): Promise<Array<{ name: string; kind: "dir" &#124; "file"; size: number; mtime: number; id?: string; permission?: string }>>;` |
+| `cloud.search` | 见门面实现 | `search(repoId: string, query: string): Promise<Array<{ name: string; kind: "dir" &#124; "file"; size: number; mtime: number; id?: string; permission?: string }>>;` |
 | `cloud.download` | 见门面实现 | `download(repoId: string, path: string): Promise<string>;` |
+| `cloud.stat` | 见门面实现 | `stat(repoId: string, path: string): Promise<{ name: string; kind: "dir" &#124; "file"; size: number; mtime: number; id: string; permission: string; lastModified: string; lastModifierName: string }>;` |
+| `cloud.readText` | 见门面实现 | `readText(repoId: string, path: string, maxBytes?: number): Promise<string>;` |
+| `cloud.readBase64` | 见门面实现 | `readBase64(repoId: string, path: string, maxBytes?: number): Promise<string>;` |
 | `cloud.upload` | 见门面实现 | `upload(repoId: string, parentDir: string, localPath: string, replace: boolean): Promise<{ size: number }>;` |
 | `cloud.share` | 见门面实现 | `share(repoId: string, path: string, expireDays: number): Promise<{ link: string; token: string }>;` |
+| `cloud.mkdir` | 见门面实现 | `mkdir(repoId: string, path: string): Promise<void>;` |
+| `cloud.move` | 见门面实现 | `move(repoId: string, path: string, kind: "dir" &#124; "file", dstDir: string, newName?: string): Promise<void>;` |
+| `cloud.remove` | 见门面实现 | `remove(repoId: string, path: string, kind: "dir" &#124; "file"): Promise<void>;` |
+| `cloud.writeText` | 见门面实现 | `writeText(repoId: string, parentDir: string, name: string, content: string): Promise<number>;` |
+| `cloud.uploadBytes` | 见门面实现 | `uploadBytes(repoId: string, parentDir: string, name: string, dataBase64: string, replace?: boolean): Promise<number>;` |
+| `cloud.groups` | 见门面实现 | `groups(): Promise<Array<{ id: number; name: string; owner: string; admins: string[]; createdAt: string; groupQuotaUsage: number }>>;` |
+| `cloud.groupMembers` | 见门面实现 | `groupMembers(groupId: number): Promise<Array<{ groupId: number; name: string; email: string; contactEmail: string; loginId: string; isAdmin: boolean; role: string }>>;` |
+| `cloud.groupLibraries` | 见门面实现 | `groupLibraries(groupId: number): Promise<Array<{ repoId: string; repoName: string; permission: string; size: number; encrypted: boolean; ownerEmail: string; ownerName: string; ownerContactEmail: string; modifierName: string; modifierContactEmail: string; mtime: string; lastModified: string; isAdmin: boolean }>>;` |
+| `cloud.createGroup` | 见门面实现 | `createGroup(name: string): Promise<{ id: number; name: string; owner: string; admins: string[]; createdAt: string; groupQuotaUsage: number }>;` |
+| `cloud.createRepo` | 见门面实现 | `createRepo(name: string): Promise<{ id: string; name: string; owner?: string }>;` |
+| `cloud.addGroupMembers` | 见门面实现 | `addGroupMembers(groupId: number, emails: string[]): Promise<{ success?: unknown[]; failed?: Array<{ email?: string; error_msg?: string }> }>;` |
+| `cloud.shareToGroup` | 见门面实现 | `shareToGroup(repoId: string, groupId: number, permission?: "r" &#124; "rw"): Promise<Array<{ repoId: string; repoName: string; permission: string; ownerName: string; ownerContactEmail: string }>>;` |
+| `cloud.setGroupAdmin` | 见门面实现 | `setGroupAdmin(groupId: number, email: string, isAdmin: boolean): Promise<Array<{ groupId: number; name: string; email: string; contactEmail: string; loginId: string; isAdmin: boolean; role: string }>>;` |
 
 ## memory
 
@@ -321,7 +398,7 @@
 |---|---|---|
 | `ui.toast` | `ui` | `toast(text: string): void;` |
 | `ui.confirm` | `ui` | `confirm( msg: string, opts?: { danger?: boolean; title?: string; confirmText?: string }, ): Promise<boolean>;` |
-| `ui.form` | `ui` | `form(title: string, fields: Array<{ key: string; label: string; kind?: "text" &#124; "textarea" &#124; "password" &#124; "select"; placeholder?: string; default?: string; required?: boolean; options?: Array<{ value: string; label: string }>; }>): Promise<Record<string, string> &#124; null>;` |
+| `ui.form` | `ui` | `form(title: string, fields: Array<{ key: string; label: string; kind?: "text" &#124; "textarea" &#124; "password" &#124; "select" &#124; "date" &#124; "time" &#124; "tags" &#124; "multi-select"; placeholder?: string; default?: string; required?: boolean; options?: Array<{ value: string; label: string }>; rows?: number; weeks?: Array<{ termId?: string; name?: string; weeks: Array<{ week: number; current?: boolean; exam?: boolean; days: Array<{ ymd: string; label: string; weekday: string; today?: boolean; holiday?: boolean }> }> }>; hint?: string; hintByValue?: Record<string, string>; autoFillByValue?: Record<string, Record<string, string>>; }>): Promise<Record<string, string> &#124; null>;` |
 | `ui.webModal` | `webview` | `webModal(url: string): Promise<void>;` |
 | `ui.clipboard.write` | `ui` | `write(text: string): Promise<void>;` |
 | `ui.clipboard.read` | `clipboard:read` | `read(): Promise<string>;` |
@@ -399,8 +476,9 @@
 
 | 调用 | 权限 | 声明 |
 |---|---|---|
-| `plugins.list` | `plugins:call` | `list(): Promise<Array<{ pluginId: string; pluginName: string; commands: Array<{ id: string; title: string; inputLabel?: string }> }>>;` |
+| `plugins.list` | `plugins:call` | `list(): Promise<Array<{ pluginId: string; pluginName: string; commands: Array<{ id: string; title: string; inputLabel?: string; agentHint?: string }> }>>;` |
 | `plugins.call` | `plugins:call` | `call(pluginId: string, cmdId: string, input?: string): Promise<unknown>;` |
+| `plugins.agentHints` | `plugins:call` | `agentHints(input: import("./agentHints.js").AgentHintRequest): Promise<import("./agentHints.js").SelectedAgentHint[]>;` |
 
 ## browser
 
@@ -439,6 +517,18 @@
 | `theme.schedule` | 见门面实现 | `schedule(): Promise<{ followSystem: boolean; dayThemeId: string &#124; null; nightThemeId: string &#124; null; systemDark: boolean }>;` |
 | `theme.setFollowSystem` | 见门面实现 | `setFollowSystem(on: boolean): Promise<void>;` |
 | `theme.setDayNight` | 见门面实现 | `setDayNight(dayId: string &#124; null, nightId: string &#124; null): Promise<void>;` |
+
+## yuketang
+
+| 调用 | 权限 | 声明 |
+|---|---|---|
+| `yuketang.status` | `exthw:read` | `status(): Promise<unknown>;` |
+| `yuketang.courses` | `exthw:read` | `courses(): Promise<unknown>;` |
+| `yuketang.contents` | `exthw:read` | `contents(classroomId?: string): Promise<unknown>;` |
+| `yuketang.homework` | `exthw:read` | `homework(classroomId?: string, days?: number): Promise<unknown>;` |
+| `yuketang.homeworkDetail` | `exthw:read` | `homeworkDetail(classroomId: string, leafTypeId: string): Promise<unknown>;` |
+| `yuketang.leafDetail` | `exthw:read` | `leafDetail(classroomId: string, leafId: string): Promise<unknown>;` |
+| `yuketang.noticeDetail` | `exthw:read` | `noticeDetail(classroomId: string, noticeIds: string[]): Promise<unknown>;` |
 
 ## exthw
 

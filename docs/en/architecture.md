@@ -23,7 +23,7 @@ Shared service state feeds lists, schedules and home widgets. Mode switching cha
 
 ## Extensions and execution
 
-`types.ts` defines the plugin surface and `facade.ts` injects host APIs and checks permissions. The [generated API reference](api-surface.md) currently lists 36 namespaces and 255 method entries; these are a source snapshot, not a permanent compatibility guarantee. Hiding a UI control is not a security boundary.
+`types.ts` defines the plugin surface and `facade.ts` injects host APIs and checks permissions. The [generated API reference](api-surface.md) currently lists 42 namespaces and 319 method entries; these are a source snapshot, not a permanent compatibility guarantee. Hiding a UI control is not a security boundary.
 
 OH communicates with its Harness submodule and authorized host tools. Minimal and practical modes retain search, your own API configuration and WeChat/Feishu links. Full plugin and advanced-tool access follows mode and permission policy. Xiaoda, its skill plaza and the local QuickJS runtime have separate trust and execution boundaries; see [OH and Xiaoda](oh-and-xiaoda.md).
 

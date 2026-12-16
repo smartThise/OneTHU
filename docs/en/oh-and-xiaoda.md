@@ -20,7 +20,7 @@ Export heavier skills to a folder on desktop or a ZIP on Android, then configure
 
 ## Plugins, MCP and privacy
 
-The host’s [generated plugin surface](api-surface.md) lists 36 namespaces and 255 method entries. Platform, capability and permission checks still apply. A Rust desktop sidecar is not an Android executable.
+The host’s [generated plugin surface](api-surface.md) lists 42 namespaces and 319 method entries. Platform, capability and permission checks still apply. A Rust desktop sidecar is not an Android executable.
 
 Publishing OH as an MCP server and connecting OH to another MCP server are opposite directions with different configuration. Review the actual setting rather than treating either as an unconditional connection. WeChat/Feishu integrations require their own setup.
 
