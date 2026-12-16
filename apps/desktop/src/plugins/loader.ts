@@ -17,6 +17,7 @@ function gate(perms: Set<string>, perm: string, what: string): void {
   if (!perms.has(perm)) throw new Error(i18n("plugins.loader.7c3e3fd1ed4c", { what: String(what), perm: String(perm) }));
 }
 import { pluginAtomKindOf, registerPluginAtom, unregisterPluginAtoms } from "./pluginAtoms.js";
+import { registerPluginCalendarSource, unregisterPluginCalendarSources } from "../state/pluginCalendar.js";
 import { logLine } from "../lib/clients.js";
 import { AGENT_HINT_TEXT_MAX, selectAgentHints, type AgentHintRequest, type AgentHintTrigger, type LocatedAgentHint, type PluginAgentHint, type SelectedAgentHint } from "./agentHints.js";
 import type { OnethuApi, PluginCommand, PluginContext, PluginManifest, PluginRecord } from "./types.js";
@@ -325,6 +326,11 @@ async function activateOnce(id: string, mod?: any, blobUrl?: string): Promise<vo
         target: typeof def.target === "string" ? def.target : undefined,
       });
     },
+    /** 注册只读插件日历源：宿主日历刷新时主动拉取 getEvents(range)；需 cal:source 权限 */
+    registerCalendarSource: (def) => {
+      gate(perms, "cal:source", "registerCalendarSource");
+      return registerPluginCalendarSource(id, def as never);
+    },
     log: (line: string) => void logLine(`[PLUGIN:${id}] ${line}`),
   };
   // 主题插件：注册主题定义（无 default 时不再调用激活函数）
@@ -377,6 +383,7 @@ async function deactivate(id: string, opts?: { keepTheme?: boolean }): Promise<v
   unregisterPluginTabs(id);
   unregisterPluginAtoms(id);
   unregisterPluginWidgets(id);
+  unregisterPluginCalendarSources(id);
   for (const el of document.querySelectorAll<HTMLStyleElement>(`style[data-plg-css="${id}"]`)) el.remove();
   if (p.blobUrl) URL.revokeObjectURL(p.blobUrl);
   /** 本版声明的主题 id：模块卸载前取出，供主题回收匹配（历史记录无 owner 时用） */

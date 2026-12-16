@@ -17,6 +17,7 @@
     "test:agent-hints": "node --import ./tools/ts-resolve-register.mjs tools/plugin-agent-hints-test.mjs",
     "test:agent-hint": "node tools/plugin-agent-hint-test.mjs",
     "test:plugin-card": "node --import ./tools/ts-resolve-register.mjs tools/plugin-action-card-test.mjs",
+    "test:plugin-calendar": "node --import ./tools/ts-resolve-register.mjs tools/plugin-calendar-test.mjs",
     "test:login": "node --import tsx tools/login-public-key-test.mjs",
     "test:dark": "node tools/dark-theme-foreground-browser-test.mjs",
     "lint:ui-copy": "node tools/ui-copy-lint.mjs",

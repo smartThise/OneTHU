@@ -36,6 +36,7 @@ export type PluginPermission =
   | "kongjian:book" // 宿舍公共空间预约/取消（写操作）
   | "cal:read" // 日程（云同步日历+本地日程）只读查询
   | "cal:write" // 日程新建/编辑/删除（云或本地）
+  | "cal:source" // 向 OneTHU 日历提供只读插件日程源（宿主合并展示）
   | "mail:read" // 清华邮箱收件/读信/搜索（复用云同步授权码）
   | "mail:write" // 清华邮箱发信（写操作，需确认）
   | "cloud:read" // 清华云盘资料库/目录/搜索/下载（Seafile）
@@ -81,6 +82,7 @@ export const PLUGIN_PERMISSIONS: ReadonlyArray<{ id: PluginPermission; label: st
   { id: "kongjian:book", get label() { return i18n("plugins.types.2cc9c0bad3d7"); }, get desc() { return i18n("plugins.types.3fb5a1122255"); } },
   { id: "cal:read", get label() { return i18n("plugins.types.056ff6cc3d7e"); }, get desc() { return i18n("plugins.types.bb44113c1bc4"); } },
   { id: "cal:write", get label() { return i18n("plugins.types.dcaf20f7619c"); }, get desc() { return i18n("plugins.types.c4aa15d951ce"); } },
+  { id: "cal:source", get label() { return i18n("plugins.types.calSource"); }, get desc() { return i18n("plugins.types.calSourceDesc"); } },
   { id: "mail:read", get label() { return i18n("plugins.types.08eccad108d6"); }, get desc() { return i18n("plugins.types.efe0261e5829"); } },
   { id: "mail:write", get label() { return i18n("plugins.types.b15c42776a94"); }, get desc() { return i18n("plugins.types.556c5fcee2ec"); } },
   { id: "cloud:read", get label() { return i18n("plugins.types.627dd0f3fd6e"); }, get desc() { return i18n("plugins.types.9f61b41430d2"); } },
@@ -224,6 +226,22 @@ export interface PluginContext {
     rows: Array<{ text: string; sub?: string } | { atom: string }>;
     target?: string;
   }): void;
+  /** 注册只读插件日历源：宿主在日程页/cal.agenda 刷新时主动调用 getEvents(range) 获取事件快照，
+   *  缓存过期或用户刷新时后台调用 refresh(range)。需 cal:source 权限。返回清理函数。 */
+  registerCalendarSource(def: {
+    id: string;
+    title: string;
+    color?: string;
+    getEvents(range: { startYmd: string; endYmd: string }): Array<{
+      uid?: string; title: string; start: string | number; end?: string | number;
+      allDay?: boolean; location?: string; note?: string; color?: string;
+    }> | Promise<Array<{
+      uid?: string; title: string; start: string | number; end?: string | number;
+      allDay?: boolean; location?: string; note?: string; color?: string;
+    }>>;
+    refresh?(range: { startYmd: string; endYmd: string; force?: boolean }): void | Promise<void>;
+    subscribeChange?(cb: () => void): void | (() => void);
+  }): () => void;
   /** 写日志（进应用调试通道：桌面 /tmp/onethu-debug.log，Android logcat tag=onethu） */
   log(line: string): void;
 }
@@ -387,7 +405,8 @@ export interface OnethuApi {
     /** 时间窗内的日程出现（云+本地合并展开；日期缺省=今天起 14 天） */
     agenda(startYmd?: string, endYmd?: string): Promise<Array<{
       uid: string; title: string; date: string; start: string; end: string; allDay: boolean;
-      location?: string; note?: string; source: "cloud" | "local";
+      location?: string; note?: string; source: "cloud" | "local" | "plugin" | "hw" | "hw-ext";
+      sourceTitle?: string;
     }>>;
     /** 新建日程（云同步已配置且 local≠true 时写云端，否则本地） */
     add(title: string, dateYmd: string, startHm: string, endHm: string, opts?: {

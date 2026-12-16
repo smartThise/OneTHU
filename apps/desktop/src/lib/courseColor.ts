@@ -12,13 +12,14 @@ export const COURSE_PALETTE = [
   "#2f9edb", "#c9971f", "#4caf6e", "#d45c8a", "#7a63e8",
 ] as const;
 
-/** 非课程来源的固定色（考试 / 云 / 本机 / 作业 DDL / 重叠簇） */
+/** 非课程来源的固定色（考试 / 云 / 本机 / 作业 DDL / 重叠簇 / 插件日历源） */
 export const SRC_COLOR = {
   exam: "#e5484d",
   cloud: "#1fa487",
   local: "#8a8f98",
   hw: "#e8873a",
   cluster: "#7048c8",
+  plugin: "#7c3aed",
 } as const;
 
 /** 按课程名取色：同一个名字永远同一个颜色 */

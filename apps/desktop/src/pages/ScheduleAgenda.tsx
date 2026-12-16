@@ -10,6 +10,7 @@ import { caldav } from "@onethu/core";
 import type { ScheduleEntry } from "@onethu/core";
 import { Card, Empty } from "../components/Layout.js";
 import { useCloudCal } from "../state/cloudCal.js";
+import { usePluginCalendarEvents } from "../state/pluginCalendar.js";
 import { useApp } from "../state/context.js";
 import { vaultCatchSchedule } from "../lib/vaultCatch.js";
 import { info } from "../lib/clients.js";
@@ -32,7 +33,7 @@ const hmOf = (ms: number): string => `${pad(wall(ms).h)}:${pad(wall(ms).mi)}`;
 const WEEK_SHORT = i18nList(["pages.scheduleagenda.51a75f4634df","pages.scheduleagenda.084b42f6e95e","pages.scheduleagenda.a4c3313deb18","pages.scheduleagenda.754a9d5828d5","pages.scheduleagenda.c9b87f516a38","pages.scheduleagenda.de07b5383874","pages.scheduleagenda.85217f7aff77"]);
 
 /* ---------- 展示条目 ---------- */
-export type AgendaKind = "course" | "exam" | "cloud" | "local" | "hw";
+export type AgendaKind = "course" | "exam" | "cloud" | "local" | "hw" | "plugin";
 export interface AgendaItem {
   kind: AgendaKind;
   startMs: number;
@@ -40,13 +41,13 @@ export interface AgendaItem {
   title: string;
   location?: string;
   note?: string;
-  uid?: string; // cloud/local 可编辑
+  uid?: string; // cloud/local 可编辑；plugin 只读
   allDay?: boolean;
   homework?: ScheduleHomework;
   course?: ScheduleEntry;
 }
-const KIND_LABEL: Record<AgendaKind, string> = { get course() { return i18n("pages.scheduleagenda.60db1afb4022"); }, get exam() { return i18n("pages.scheduleagenda.d26ef0190d6c"); }, get cloud() { return i18n("pages.scheduleagenda.32d42b97294a"); }, get local() { return i18n("pages.scheduleagenda.83831c3f910c"); }, get hw() { return i18n("pages.scheduleagenda.b0dff016ff17"); } };
-const KIND_COLOR: Record<AgendaKind, string> = { course: COURSE_PALETTE[0], ...SRC_COLOR };
+const KIND_LABEL: Record<AgendaKind, string> = { get course() { return i18n("pages.scheduleagenda.60db1afb4022"); }, get exam() { return i18n("pages.scheduleagenda.d26ef0190d6c"); }, get cloud() { return i18n("pages.scheduleagenda.32d42b97294a"); }, get local() { return i18n("pages.scheduleagenda.83831c3f910c"); }, get hw() { return i18n("pages.scheduleagenda.b0dff016ff17"); }, get plugin() { return i18n("pages.scheduleagenda.plugin"); } };
+const KIND_COLOR: Record<AgendaKind, string> = { course: COURSE_PALETTE[0], ...SRC_COLOR, plugin: "#7c3aed" };
 
 function fmtRange(a: number, b: number, allDay?: boolean): string {
   if (allDay) return i18n("pages.scheduleagenda.0b97c851e4a7");
@@ -91,6 +92,9 @@ export function ScheduleAgenda({
   const [monthSchedule, setMonthSchedule] = useState<ScheduleEntry[] | null>(null);
   const todayStr = ymd(new Date());
   const monthKey = `${monthAnchor.getFullYear()}-${monthAnchor.getMonth()}`;
+  const monthFirstYmd = ymd(new Date(monthAnchor.getFullYear(), monthAnchor.getMonth(), 1));
+  const monthLastYmd = ymd(new Date(monthAnchor.getFullYear(), monthAnchor.getMonth() + 1, 0));
+  const pluginEvents = usePluginCalendarEvents(monthFirstYmd, monthLastYmd);
   const [monthError, setMonthError] = useState<string | null>(null);
 
   // 翻月拉取该月课程/考试（失败静默：云日程仍显示，课程点标退化为 campus 窗口）
@@ -136,7 +140,7 @@ export function ScheduleAgenda({
     const localOcc = caldav.expandEventSet(cal.localEvents, from, to);
     const marks = new Map<string, Record<AgendaKind, boolean>>();
     const mark = (day: string, k: AgendaKind) => {
-      const m = marks.get(day) ?? { course: false, exam: false, cloud: false, local: false, hw: false };
+      const m = marks.get(day) ?? { course: false, exam: false, cloud: false, local: false, hw: false, plugin: false };
       m[k] = true;
       marks.set(day, m);
     };
@@ -150,9 +154,16 @@ export function ScheduleAgenda({
         }
       }
     }
+    for (const pe of pluginEvents) {
+      for (let day = dayStart(new Date(Math.max(from, pe.startMs))); day <= to && day < pe.endMs;) {
+        const date = new Date(day);
+        mark(ymd(date), "plugin");
+        day = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
+      }
+    }
     for (const item of homework) if (from <= item.deadline && item.deadline <= to) mark(item.date, "hw");
     return marks;
-  }, [uiLocale, monthAnchor, effectiveCourses, cal.cloudEvents, cal.localEvents, homework]);
+  }, [uiLocale, monthAnchor, effectiveCourses, cal.cloudEvents, cal.localEvents, pluginEvents, homework]);
 
   /* ---------- 所选日清单 ---------- */
   const dayItems = useMemo<AgendaItem[]>(() => {
@@ -182,6 +193,13 @@ export function ScheduleAgenda({
         });
       }
     }
+    for (const pe of pluginEvents) {
+      if (pe.endMs < from || pe.startMs > to) continue;
+      items.push({
+        kind: "plugin", startMs: pe.startMs, endMs: pe.endMs, title: pe.title,
+        location: pe.location, note: pe.note || pe.sourceTitle, uid: pe.uid, allDay: pe.allDay,
+      });
+    }
     for (const item of homework) {
       if (item.date !== selected) continue;
       items.push({ kind: "hw", startMs: item.deadline, endMs: item.deadline,
@@ -189,7 +207,7 @@ export function ScheduleAgenda({
         note: item.homework.submitted ? i18n("pages.scheduleagenda.bc37a6110a07") : i18n("pages.scheduleagenda.8032af4a590f"), homework: item });
     }
     return items.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
-  }, [uiLocale, selected, effectiveCourses, cal.cloudEvents, cal.localEvents, homework]);
+  }, [uiLocale, selected, effectiveCourses, cal.cloudEvents, cal.localEvents, pluginEvents, homework]);
 
   /* ---------- 月历渲染数据 ---------- */
   const gridDays = useMemo(() => {
@@ -228,7 +246,7 @@ export function ScheduleAgenda({
               >
                 <span style={{ fontSize: 12.5, fontWeight: c.day === todayStr || c.day === selected ? 700 : 400 }}>{c.num}</span>
                 <span style={{ display: "flex", justifyContent: "center", gap: 2, height: 4, marginTop: 2 }}>
-                  {(["course", "exam", "cloud", "local", "hw"] as const)
+                  {(["course", "exam", "cloud", "local", "hw", "plugin"] as const)
                     .filter((k) => monthMarks.get(c.day)?.[k])
                     .map((k) => (
                       <i key={k} style={{ width: 4, height: 4, borderRadius: 2, background: c.day === selected ? "#fff" : KIND_COLOR[k], display: "inline-block" }} />

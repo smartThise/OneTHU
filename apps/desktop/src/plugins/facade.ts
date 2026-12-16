@@ -86,6 +86,7 @@ import {
   getCloudCalConfig, getCloudEvents, getLocalEvents, msSinceSync, syncCloudCal,
   putCloudEvent, deleteCloudEvent, putLocalEvent, deleteLocalEvent, saveCalendarEvent,
 } from "../state/cloudCal.js";
+import { ensurePluginCalendarRange, pluginCalendarEventsSnapshot } from "../state/pluginCalendar.js";
 import { refreshMail, readMail, mailSearch, sendMail, mailFolderTotal } from "../state/mail.js";
 import {
   memoryAppend, memoryDelete, memoryEdit, memoryList, memoryRead, memoryReady,
@@ -222,8 +223,9 @@ export function buildApi(pluginId: string, perms: Set<string>, options: { before
         const today = new Date();
         const padN = (n: number): string => String(n).padStart(2, "0");
         const fmtD = (d: Date): string => `${d.getFullYear()}-${padN(d.getMonth() + 1)}-${padN(d.getDate())}`;
-        const from = parse(startYmd && /^\d{4}-\d{2}-\d{2}$/.test(startYmd) ? startYmd : fmtD(today));
+        const fromYmd = startYmd && /^\d{4}-\d{2}-\d{2}$/.test(startYmd) ? startYmd : fmtD(today);
         const endBase = endYmd && /^\d{4}-\d{2}-\d{2}$/.test(endYmd) ? endYmd : fmtD(new Date(today.getTime() + 14 * 86_400_000));
+        const from = parse(fromYmd);
         const to = parse(endBase, true);
         const rows: Array<Record<string, unknown>> = [];
         for (const [evts, source] of [[getCloudEvents(), "cloud"], [getLocalEvents(), "local"]] as const) {
@@ -242,6 +244,25 @@ export function buildApi(pluginId: string, perms: Set<string>, options: { before
               allDay: !!o.allDay, location: o.location, note: o.description, source,
             });
           }
+        }
+        // 插件日历源（方案 B）：宿主主动调用插件 getEvents 取快照，只读合并
+        await ensurePluginCalendarRange(fromYmd, endBase).catch(() => undefined);
+        for (const pe of pluginCalendarEventsSnapshot()) {
+          if (pe.endMs < from || pe.startMs > to) continue;
+          const wall = (ms: number) => caldav.epochToWall("Asia/Shanghai", ms);
+          const hm = (ms: number): string => {
+            const w = wall(ms);
+            return `${String(w.h).padStart(2, "0")}:${String(w.mi).padStart(2, "0")}`;
+          };
+          const w = wall(pe.startMs);
+          rows.push({
+            uid: pe.uid, title: pe.title,
+            date: `${w.y}-${String(w.mo).padStart(2, "0")}-${String(w.d).padStart(2, "0")}`,
+            start: pe.allDay ? "全天" : hm(pe.startMs),
+            end: pe.allDay ? "全天" : hm(pe.endMs),
+            allDay: pe.allDay, location: pe.location, note: pe.note, source: "plugin",
+            sourceTitle: pe.sourceTitle,
+          });
         }
         // 作业 DDL 实时并入（learn + exthw 外部源统一 Homework）：纯内存只读，
         // 绝不上云（用户拍板 2026-09-19：作业像课表一样没必要上云）。窗口内

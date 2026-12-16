@@ -56,6 +56,7 @@ import {
   useCloudCal, syncCloudCal, getCloudCalConfig, ensureCloudCalLoaded,
   saveCalendarEvent, deleteCloudEvent, deleteLocalEvent,
 } from "../state/cloudCal.js";
+import { usePluginCalendarEvents } from "../state/pluginCalendar.js";
 import { info } from "../lib/clients.js";
 import { toHomework, useExternalHomework } from "../state/exthw.js";
 import { useApp } from "../state/context.js";
@@ -116,8 +117,8 @@ interface GridEntry {
   /** 真实时刻（lib parseJSON 语义：kssj/jssj 优先于节次定位） */
   startTime?: string;
   endTime?: string;
-  /** 来源（课程缺省=palette；考试/云/本/作业DDL/重叠簇固定色） */
-  src?: "exam" | "cloud" | "local" | "hw" | "cluster";
+  /** 来源（课程缺省=palette；考试/云/本/作业DDL/插件源/重叠簇固定色） */
+  src?: "exam" | "cloud" | "local" | "hw" | "cluster" | "plugin";
   /** 作业 DDL 元数据（src==="hw"） */
   homework?: Homework;
   courseId?: string;
@@ -419,6 +420,7 @@ export function SchedulePage() {
     const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
     return [first, new Date(first.getFullYear(), first.getMonth() + 1, 0)];
   }, [uiLocale, mode, anchor, weekStart]);
+  const pluginEvents = usePluginCalendarEvents(ymdOf(viewWindow[0]), ymdOf(viewWindow[1]));
 
   /* ---------- 时间轴数据：日期窗取数（不再依赖学期内） ---------- */
   const [windowResult, setWindowResult] = useState<{ key: string; rows: ScheduleEntry[] } | null>(null);
@@ -515,7 +517,7 @@ export function SchedulePage() {
     return `${padN(w.h)}:${padN(w.mi)}`;
   };
   /** 时间轴条目 = 日期窗课程（考试标红）+ 云/本日程展开（全天走芯片行） */
-  const { entries, allDayChips } = useMemo<{ entries: GridEntry[]; allDayChips: Array<{ label: string; src: "cloud" | "local"; uid?: string }> }>(() => {
+  const { entries, allDayChips } = useMemo<{ entries: GridEntry[]; allDayChips: Array<{ label: string; src: "cloud" | "local" | "plugin"; uid?: string }> }>(() => {
     const [loD, hiD] = viewWindow;
     const lo = new Date(loD.getFullYear(), loD.getMonth(), loD.getDate()).getTime();
     const hi = new Date(hiD.getFullYear(), hiD.getMonth(), hiD.getDate()).getTime() + 86_399_999;
@@ -527,7 +529,7 @@ export function SchedulePage() {
         const t = parseYmd(e.date).getTime();
         return t >= lo && t <= hi;
       });
-    const chips: Array<{ label: string; src: "cloud" | "local"; uid?: string }> = [];
+    const chips: Array<{ label: string; src: "cloud" | "local" | "plugin"; uid?: string }> = [];
     const WD_INDEX = (ms: number): number => {
       const w = caldav.epochToWall("Asia/Shanghai", ms);
       return (new Date(Date.UTC(w.y, w.mo - 1, w.d)).getUTCDay() + 6) % 7;
@@ -551,6 +553,24 @@ export function SchedulePage() {
         }
       }
     }
+    for (const o of pluginEvents) {
+      if (o.endMs < lo || o.startMs > hi) continue;
+      if (o.allDay) {
+        chips.push({ label: o.title, src: "plugin", uid: o.uid });
+        continue;
+      }
+      for (let start = Math.max(o.startMs, lo); start < Math.min(o.endMs, hi + 1);) {
+        const date = new Date(start);
+        const nextDay = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
+        const end = Math.min(o.endMs, nextDay, hi + 1);
+        inWeek.push({
+          courseName: o.title, location: o.location, date: ymdOf(date),
+          dayOfWeek: WD_INDEX(start) + 1, startTime: hmOfMs(start),
+          endTime: end === nextDay ? "24:00" : hmOfMs(end), src: "plugin", uid: o.uid,
+        });
+        start = end;
+      }
+    }
     for (const item of deadlines) {
       if (item.deadline < lo || item.deadline > hi) continue;
       inWeek.push(homeworkEntry(item));
@@ -558,7 +578,7 @@ export function SchedulePage() {
     // 重叠缩略：≥3 件重叠合并成"N 件事"簇块（扫描线极大区间）
     const clustered = clusterize(inWeek);
     return { entries: clustered, allDayChips: chips };
-  }, [uiLocale, viewWindow, windowRows, campus.data, cal.cloudEvents, cal.localEvents, deadlines]);
+  }, [uiLocale, viewWindow, windowRows, campus.data, cal.cloudEvents, cal.localEvents, pluginEvents, deadlines]);
 
   /* ── 铺满：可用高度 → 坐标轴（先定轴，layout/裁剪/渲染都跟着走） ── */
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -757,6 +777,17 @@ export function SchedulePage() {
     if (it.uid && (it.kind === "cloud" || it.kind === "local")) openEditByUid(it.uid, it.kind);
     else if (it.homework) setDetail(homeworkEntry(it.homework));
     else if (it.course) setDetail({ ...it.course, src: it.kind === "exam" ? "exam" : undefined });
+    else if (it.kind === "plugin") {
+      const sw = caldav.epochToWall("Asia/Shanghai", it.startMs);
+      const ew = caldav.epochToWall("Asia/Shanghai", it.endMs);
+      const hm = (w: typeof sw): string => `${padN(w.h)}:${padN(w.mi)}`;
+      setDraft(null);
+      setDetail({
+        courseName: it.title, src: "plugin", uid: it.uid, location: it.location,
+        date: `${sw.y}-${padN(sw.mo)}-${padN(sw.d)}`,
+        startTime: it.allDay ? undefined : hm(sw), endTime: it.allDay ? undefined : hm(ew),
+      });
+    }
   };
   /** 时间轴块点击：云/本 → 编辑器；课程/考试 → 只读详情 */
   const onBlockClick = (e: GridEntry): void => {
@@ -1231,7 +1262,7 @@ export function SchedulePage() {
           <Modal open onClose={() => setDetail(null)} title={title} size="md" closeButton={false}
             foot={
               <Inline gap={2} justify="end">
-                {d.clusterItems ? null : isHw ? (
+                {d.clusterItems ? null : d.src === "plugin" ? null : isHw ? (
                   d.homework ? <Btn variant="solid" tone="brand" onClick={() => gotoDetail(d)}>{i18n("pages.schedule.fa96079c3b2f")}</Btn> : null
                 ) : (
                   <>
@@ -1296,7 +1327,7 @@ export function SchedulePage() {
                         ...(timeText ? [{ k: i18n("pages.schedule.8b6ff498515b"), v: <Text slot="body">{timeText}</Text> }] : []),
                         ...(d.location ? [{ k: i18n("pages.schedule.253ac66fb8e1"), v: <Text slot="body">{d.location}</Text> }] : []),
                         ...(d.teacher ? [{ k: i18n("pages.schedule.a6654120cbec"), v: <Text slot="body">{d.teacher}</Text> }] : []),
-                        { k: i18n("pages.schedule.a488e93d69cc"), v: <Text slot="body">{i18nRich("pages.schedule.c1c41b33594e", { value: d.src === "exam" ? i18n("pages.schedule.af3a93e86aa6") : i18n("pages.schedule.1e1dc2f018da") })}</Text> },
+                        { k: i18n("pages.schedule.a488e93d69cc"), v: <Text slot="body">{i18nRich("pages.schedule.c1c41b33594e", { value: d.src === "exam" ? i18n("pages.schedule.af3a93e86aa6") : d.src === "plugin" ? i18n("pages.schedule.pluginSource") : i18n("pages.schedule.1e1dc2f018da") })}</Text> },
                       ]),
                 ]} />
                 {/* 备注：作业给课程名提示，课程给"能否编辑"的说明 */}
