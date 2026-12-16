@@ -1677,18 +1677,31 @@ export function buildApi(pluginId: string, perms: Set<string>, options: { before
     llm: {
       /** 单轮对话（经内置 Harness：清华 MadModel 免费档 ↔ 自费 API 自动调度）。
        *  免费档不可用（校外且无自费 Key）时抛带引导文案的错误。需 llm 权限。 */
-      chat: async (input: string): Promise<{ text: string; model: string; provider: string }> => {
+      chat: async (input: string): Promise<{
+        text: string; model: string; provider: string;
+        /** Harness 两段式确认：非空表示“要执行写操作，等用户确认”。 */
+        confirm: unknown;
+        /** Harness 当前会话 id，确认后续跑时带回，避免串会话。 */
+        sessionId: string;
+      }> => {
         gate(perms, "llm", "llm.chat");
         // 动态 import 断 loader→facade 的环；经内置 Harness 的 chat 命令
         //（免费档↔自费自动调度、可达性兜底、会话与工具链全在 Rust 侧）
         const { runCommand } = await import("./loader.js");
         const out = (await runCommand("onethu.harness", "chat", String(input ?? ""))) as {
           type?: string; ok?: boolean; error?: string; answer?: string; model?: string;
+          confirm?: unknown; sessionId?: string;
         };
         if (!out || out.ok !== true) {
           throw new Error(String(out?.error ?? "Harness 对话失败"));
         }
-        return { text: String(out.answer ?? ""), model: String(out.model ?? ""), provider: "harness" };
+        return {
+          text: String(out.answer ?? ""),
+          model: String(out.model ?? ""),
+          provider: "harness",
+          confirm: out.confirm ?? null,
+          sessionId: String(out.sessionId ?? ""),
+        };
       },
       /** 当前 Harness 的模型源设置（"madmodel" | "custom" | ""=自动） */
       provider: async (): Promise<string> => {
