@@ -755,13 +755,25 @@ export interface OnethuApi {
       msg: string,
       opts?: { danger?: boolean; title?: string; confirmText?: string },
     ): Promise<boolean>;
-    /** 通用表单弹窗：fields 为 FormField[]（text/textarea/password/select），
-     *  resolve 键值对象；用户取消 resolve null。需 ui 权限 */
+    /** 通用表单弹窗：fields 为 FormField[]（text/textarea/password/select/date/time/tags/multi-select），
+     *  resolve 键值对象；用户取消 resolve null。
+     *  date 字段可附 weeks（学期周历）以启用「第几周/星期几」可视化选择；未附时退回原生日期输入。
+     *  需 ui 权限 */
     form(title: string, fields: Array<{
       key: string; label: string;
-      kind?: "text" | "textarea" | "password" | "select";
+      kind?: "text" | "textarea" | "password" | "select" | "date" | "time" | "tags" | "multi-select";
       placeholder?: string; default?: string; required?: boolean;
       options?: Array<{ value: string; label: string }>;
+      /** textarea 行数（缺省 8） */
+      rows?: number;
+      /** date 字段的学期周历：按学期列出各周及每日单元格，用于可视化选择第几周/星期几 */
+      weeks?: Array<{ termId?: string; name?: string; weeks: Array<{ week: number; current?: boolean; exam?: boolean; days: Array<{ ymd: string; label: string; weekday: string; today?: boolean; holiday?: boolean }> }> }>;
+      /** 字段下方说明文字 */
+      hint?: string;
+      /** 按当前选中的值动态显示说明 */
+      hintByValue?: Record<string, string>;
+      /** 选中某个值后自动填充其他字段：{ value: { fieldKey: value } } */
+      autoFillByValue?: Record<string, Record<string, string>>;
     }>): Promise<Record<string, string> | null>;
     /** 应用内 WebView 模态打开 URL（Android 桌面模式浏览；桌面端抛错由调用方降级）。需 webview 权限 */
     webModal(url: string): Promise<void>;
