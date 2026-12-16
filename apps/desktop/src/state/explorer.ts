@@ -22,6 +22,7 @@ import { openOnePage } from "./onePage.js";
 import type { LearnNav, Page } from "./app.js";
 import { topLevelPage } from "./app.js";
 import { NAV_REGISTRY } from "./navigation.js";
+import { getPluginTab } from "../plugins/tabs.js";
 
 /* ══════════ 类型 ══════════ */
 
@@ -260,6 +261,10 @@ const TAB_SUFFIX: Record<string, Record<string, string>> = {
 
 export function titleOf(page: Page, params?: LearnNav | null, fallback?: string): string {
   if (fallback) return fallback;
+  if (typeof page === "string" && page.startsWith("plugin:")) {
+    const pluginTitle = getPluginTab(page)?.title;
+    if (pluginTitle) return pluginTitle;
+  }
   if (page === "homepage") return i18n("state.explorer.203c08e0d44a");
   const header = PAGE_HEADER[page];
   if (header) {

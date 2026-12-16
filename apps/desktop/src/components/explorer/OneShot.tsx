@@ -11,9 +11,12 @@ import {PRACTICAL_FEATURES_EVENT} from "../../state/practicalFeatures.js";
 import {showToast} from '../../state/toast.js';
 import {useIsPhone} from '../../state/phoneSheets.js';
 import {useMobileNavigation} from '../../state/mobileLayout.js';
+import {getPluginTab} from '../../plugins/tabs.js';
 export function QuickIcon({entry}:{entry?:QuickEntry}){
   const uiLocale = useUiLocale();
-const Icon=NAV.find(n=>n.page===entry?.page)?.icon;return Icon?<Icon/>:<FolderIcon name={entry?.kind==='workspace'?'folder':'star'} width={18} height={18}/>;}
+const pluginTab=entry?.page?getPluginTab(entry.page):undefined;
+ if(pluginTab?.iconSvg)return <span style={{display:'inline-flex',width:18,height:18,alignItems:'center',justifyContent:'center'}} aria-hidden="true" dangerouslySetInnerHTML={{__html:pluginTab.iconSvg}}/>;
+ const Icon=NAV.find(n=>n.page===entry?.page)?.icon;return Icon?<Icon/>:<FolderIcon name={entry?.kind==='workspace'?'folder':'star'} width={18} height={18}/>;}
 
 /** 课表页「快捷」小按钮的拖动位置（离默认位往上拖了多少 px）；跨会话记住，按设备存。 */
 const SCHEDULE_OFFSET_KEY = "onethu.quickbar.schedule-offset.v1";
