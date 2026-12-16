@@ -1,11 +1,12 @@
 import { labelForId } from "../../i18n/staticLabels.js";
 import { t as i18n, rich as i18nRich, useLocale as useUiLocale } from "../../i18n/index.js";
 /** Practical mode service library: search, browse, open, or pin to one of four slots. */
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Btn, IconBtn, Modal, SearchField, Text } from "@onethu/gui";
-import { IconPlus, IconLearn, IconSchedule, IconInfo } from "../Icons.js";
+import { IconPlus, IconLearn, IconSchedule, IconInfo, IconPlug } from "../Icons.js";
 import { NAV } from "../Layout.js";
-import { NAV_CATEGORIES, NAV_REGISTRY } from "../../state/navigation.js";
+import { NAV_CATEGORIES, NAV_REGISTRY, pluginCatalogEntries } from "../../state/navigation.js";
+import { pluginTabsSnapshot, subscribePluginTabs } from "../../plugins/tabs.js";
 import { openTab } from "../../state/explorer.js";
 import { quickEntries } from "../../state/quickAccess.js";
 import { compactPageAllowed } from "../../state/experienceMode.js";
@@ -14,7 +15,7 @@ import type { NavEntry } from "../../state/navigation.js";
 function FeatureIcon({page}:{page:string}) {
   const uiLocale = useUiLocale();
 
- const Icon=NAV.find(n=>n.page===page||n.activePages?.includes(page as NavEntry["page"]))?.icon ?? (page.startsWith("learn")?IconLearn:page.startsWith("schedule")?IconSchedule:IconInfo);
+ const Icon=NAV.find(n=>n.page===page||n.activePages?.includes(page as NavEntry["page"]))?.icon ?? (page.startsWith("plugin:")?IconPlug:page.startsWith("learn")?IconLearn:page.startsWith("schedule")?IconSchedule:IconInfo);
  return <span className="practical-feature-icon" aria-hidden="true"><Icon/></span>;
 }
 export function PracticalFeaturesPanel({open,onClose,slots,onPlace}:{
@@ -24,9 +25,11 @@ export function PracticalFeaturesPanel({open,onClose,slots,onPlace}:{
 
  const [query,setQuery]=useState("");
  const [category,setCategory]=useState("全部");
+ const pluginTabs = useSyncExternalStore(subscribePluginTabs, pluginTabsSnapshot, pluginTabsSnapshot);
  useEffect(()=>{if(open){setQuery("");setCategory("全部");}},[open]);
- const entries=useMemo(()=>NAV_REGISTRY.filter(e=>compactPageAllowed(e.page)&&e.page!=="settings"),[uiLocale]);
- const categories=NAV_CATEGORIES.filter(c=>entries.some(e=>e.category===c));
+ const pluginEntries = useMemo(() => pluginCatalogEntries(pluginTabs), [uiLocale, pluginTabs]);
+ const entries=useMemo(()=>[...NAV_REGISTRY.filter(e=>compactPageAllowed(e.page)&&e.page!=="settings"), ...pluginEntries],[uiLocale, pluginEntries]);
+ const categories=[...NAV_CATEGORIES, ...(pluginEntries.length ? ["插件" as const] : [])].filter(c=>entries.some(e=>e.category===c));
  const search=query.trim().toLocaleLowerCase();
  const groups=categories.map(name=>({name,entries:entries.filter(e=>e.category===name&&(category==="全部"||category===name)&&(!search||[e.name,e.note,...e.keywords].join(" ").toLocaleLowerCase().includes(search)))})).filter(g=>g.entries.length);
  const shortcuts=quickEntries();

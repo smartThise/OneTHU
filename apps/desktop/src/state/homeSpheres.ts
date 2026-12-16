@@ -105,7 +105,7 @@ function sanitize(raw: unknown): SpheresDoc {
   /* 不放进 known 白名单的球会在下次读取时被吃掉 —— 这正是"一级页进不了程序坞"的一环 */
   const known = knownSphereIds();
   const docked = Array.isArray(r.docked)
-    ? (r.docked.filter((x): x is string => typeof x === "string" && known.has(x)))
+    ? (r.docked.filter((x): x is string => typeof x === "string" && (known.has(x) || x.startsWith("plugin:"))))
     : base.docked;
   /* 旧 v1 文档里 docked 存的是 page|params 组合键；NAV 一级页无参数，取 | 前段即页 id */
   const norm = docked.map((x) => (x.includes("|") ? x.slice(0, x.indexOf("|")) : x));
@@ -133,6 +133,29 @@ function fillAutoDock(doc: SpheresDoc): SpheresDoc {
   return changed ? { ...doc, docked, added: [...added] } : doc;
 }
 
+/** 插件声明 primary=true 的功能页：按 order 排序后作为一级入口 */
+function primaryPluginTabs() {
+  return pluginTabsSnapshot()
+    .filter((t) => t.primary === true)
+    .slice()
+    .sort((a, b) => (a.order ?? 100) - (b.order ?? 100) || a.createdAt - b.createdAt || a.pageKey.localeCompare(b.pageKey));
+}
+
+/** 插件 primary 入口首次出现时自动补停靠到程序坞（同一 added 机制：用户移除后不回填） */
+function fillPrimaryPluginDock(doc: SpheresDoc): SpheresDoc {
+  const docked = [...doc.docked];
+  const added = new Set(doc.added);
+  let changed = false;
+  for (const tab of primaryPluginTabs()) {
+    const id = tab.pageKey;
+    if (added.has(id)) continue;
+    added.add(id);
+    if (!docked.includes(id)) docked.push(id);
+    changed = true;
+  }
+  return changed ? { ...doc, docked, added: [...added] } : doc;
+}
+
 /** 读档收敛结果落盘（幂等：内容没变就不写；存储满则下次再收敛） */
 function writeKey(doc: SpheresDoc, prev?: string): void {
   try {
@@ -148,14 +171,14 @@ function load(): SpheresDoc {
   try {
     const cur = localStorage.getItem(KEY);
     if (cur) {
-      const settled = fillAutoDock(sanitize(JSON.parse(cur)));
+      const settled = fillPrimaryPluginDock(fillAutoDock(sanitize(JSON.parse(cur))));
       writeKey(settled, cur);
       return settled;
     }
     for (const key of PREV_KEYS) {
       const legacy = localStorage.getItem(key);
       if (legacy) {
-        const settled = fillAutoDock(sanitize(JSON.parse(legacy)));
+        const settled = fillPrimaryPluginDock(fillAutoDock(sanitize(JSON.parse(legacy))));
         writeKey(settled); // 老键名收编到现行键名（幂等；存储满则下次再收敛）
         return settled;
       }
@@ -163,7 +186,7 @@ function load(): SpheresDoc {
   } catch {
     /* 脏数据当没有 */
   }
-  return defaultDoc();
+  return fillPrimaryPluginDock(defaultDoc());
 }
 
 /* Layout imports HomeChrome, while HomeChrome consumes this store and Layout.NAV.
@@ -191,7 +214,13 @@ function commit(next: SpheresDoc): void {
 let pubCache: SpheresDoc | null = null;
 
 subscribePluginTabs(() => {
-  pubCache = { ...currentDoc() };
+  const cur = currentDoc();
+  const next = fillPrimaryPluginDock(cur);
+  if (next !== cur) {
+    commit(next);
+    return;
+  }
+  pubCache = { ...cur };
   listeners.forEach((f) => f());
 });
 

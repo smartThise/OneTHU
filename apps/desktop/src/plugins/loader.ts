@@ -282,7 +282,14 @@ async function activateOnce(id: string, mod?: any, blobUrl?: string): Promise<vo
     registerTab: (tab) => {
       if (!tab?.id || typeof tab.title !== "string") return;
       gate(perms, "ui", "registerTab");
-      registerPluginTab({ pageKey: `plugin:${id}:${tab.id}`, pluginId: id, title: String(tab.title), iconSvg: typeof tab.iconSvg === "string" ? tab.iconSvg : undefined });
+      registerPluginTab({
+        pageKey: `plugin:${id}:${tab.id}`,
+        pluginId: id,
+        title: String(tab.title),
+        iconSvg: typeof tab.iconSvg === "string" ? tab.iconSvg : undefined,
+        primary: tab.primary === true,
+        order: typeof tab.order === "number" && Number.isFinite(tab.order) ? tab.order : undefined,
+      });
     },
     /** 注入插件样式（天马行空 CSS）：全局作用，文档规约用 [data-plg="<id>"] 作用域；需 css 权限 */
     registerCss: (css) => {

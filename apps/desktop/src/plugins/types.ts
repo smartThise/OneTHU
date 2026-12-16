@@ -201,8 +201,10 @@ export interface PluginContext {
   /** 注册「主动提示」：仅在这些时机由宿主筛入上下文，不直接改系统提示。 */
   registerAgentHint(hint: import("./agentHints.js").PluginAgentHint): void;
   /** 注册侧栏功能页（UI 自由化）：应用导航出现本插件的 tab；
-   *  页面内容由插件在容器内全权渲染（onethu.ui.onTabReady / getTabRoot 拿 DOM）。 */
-  registerTab(tab: { id: string; title: string; iconSvg?: string }): void;
+   *  页面内容由插件在容器内全权渲染（onethu.ui.onTabReady / getTabRoot 拿 DOM）。
+   *  primary=true 时提升为固定一级入口（与 NAV 一级页同权：首页程序坞/移动端导航/功能目录）；
+   *  order 控制一级入口排序（越小越靠前，缺省 100）。 */
+  registerTab(tab: { id: string; title: string; iconSvg?: string; primary?: boolean; order?: number }): void;
   /** 注入插件样式（天马行空 CSS）：全局 <style>，插件停用即移除。
    *  作用域规约：选择器用 [data-plg="<pluginId>"] 包裹，避免污染宿主界面。需 css 权限。 */
   registerCss(css: string): void;

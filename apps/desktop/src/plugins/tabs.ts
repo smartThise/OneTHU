@@ -12,6 +12,10 @@ export interface PluginTabDef {
   title: string;
   /** 侧栏图标：inline SVG 字符串（16×16 视口；缺省用拼图占位） */
   iconSvg?: string;
+  /** 声明为一级入口：与 NAV 一级页同权（进程序坞/移动端导航/功能目录） */
+  primary?: boolean;
+  /** 一级入口排序（缺省 100；越小越靠前） */
+  order?: number;
   createdAt: number;
 }
 

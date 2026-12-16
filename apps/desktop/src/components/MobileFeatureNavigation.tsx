@@ -22,6 +22,11 @@ export function MobileFeatureNavigation() {
   const explorer = useExplorerState(), simple = useSimpleRoute();
   const { entries } = useQuickEntries();
   const plugins = useSyncExternalStore(subscribePluginTabs, pluginTabsSnapshot, pluginTabsSnapshot);
+  const primaryPlugins = plugins
+    .filter((t) => t.primary === true)
+    .slice()
+    .sort((a, b) => (a.order ?? 100) - (b.order ?? 100) || a.createdAt - b.createdAt || a.pageKey.localeCompare(b.pageKey));
+  const secondaryPlugins = plugins.filter((t) => t.primary !== true);
   const page = mode === "full" ? explorer.tabs.find(tab => tab.id === explorer.activeId)?.page ?? "homepage" : simple.page;
   const active = topLevelPage(page);
   useEffect(() => { setOpen(false); }, [enabled, mode, page]);
@@ -49,9 +54,13 @@ export function MobileFeatureNavigation() {
           const Icon = entry.icon, restricted = mode === "practical" && !compactPageAllowed(entry.page);
           return <Btn key={entry.page} className="mobile-feature-link" variant={active === entry.page ? "tonal" : "ghost"} block icon={<Icon/>} aria-label={entry.label} aria-current={active === entry.page ? "page" : undefined} onClick={() => choose(entry)}><span>{entry.label}</span>{restricted ? <small>{t("mobile.nav.fullOnly")}</small> : null}</Btn>;
         })}
-        {mode === "full" && plugins.length ? <>
+        {mode === "full" ? primaryPlugins.map(entry => {
+          const iconHtml = entry.iconSvg ?? '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 2.5 4.2 6l-2.4 4.5L6 13.5l3-2 3 2 2.2-3-2.4-4.5L10 2.5l-4 0z"/></svg>';
+          return <Btn key={entry.pageKey} className="mobile-feature-link" variant={page === entry.pageKey ? "tonal" : "ghost"} block icon={<span className="plg-svg-icon" style={{ width: 16, height: 16, display: "inline-flex" }} dangerouslySetInnerHTML={{ __html: iconHtml }} />} aria-current={page === entry.pageKey ? "page" : undefined} onClick={() => { setOpen(false); openTab(entry.pageKey as typeof page, null, { title: entry.title }); }}>{entry.title}</Btn>;
+        }) : null}
+        {mode === "full" && secondaryPlugins.length ? <>
           <div className="mobile-feature-group">{t("mobile.nav.plugins")}</div>
-          {plugins.map(entry => <Btn key={entry.pageKey} className="mobile-feature-link" variant={page === entry.pageKey ? "tonal" : "ghost"} block icon={<IconPlug/>} onClick={() => { setOpen(false); openTab(entry.pageKey as typeof page, null, { title: entry.title }); }}>{entry.title}</Btn>)}
+          {secondaryPlugins.map(entry => <Btn key={entry.pageKey} className="mobile-feature-link" variant={page === entry.pageKey ? "tonal" : "ghost"} block icon={<IconPlug/>} onClick={() => { setOpen(false); openTab(entry.pageKey as typeof page, null, { title: entry.title }); }}>{entry.title}</Btn>)}
         </> : null}
       </nav>
     </Drawer>
