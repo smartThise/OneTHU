@@ -22,6 +22,7 @@ import {
   extHwLogin,
   getExtHwCreds,
   refreshExtHw,
+  renewYuketangSessionFromStored,
   removeExtHwCreds,
   runYktSessionCheck,
   saveExtHwCreds,
@@ -200,6 +201,8 @@ export function ExtHwSettingsSection(): ReactNode {
     const existingYkt = getExtHwCreds().yuketang;
     const yktUserId = o.yktUserId ?? existingYkt?.userId;
     const yktAuth = o.yktAuth ?? existingYkt?.auth;
+    // 手工换了 Auth 就是一张新票，消费状态要重置；否则保留原标记。
+    const authChanged = Boolean(o.yktAuth && o.yktAuth !== existingYkt?.auth);
     return {
       yuketang: yk
         ? {
@@ -207,6 +210,7 @@ export function ExtHwSettingsSection(): ReactNode {
             phone: yktPhone.trim() || undefined,
             ...(yktUserId ? { userId: yktUserId } : {}),
             ...(yktAuth ? { auth: yktAuth } : {}),
+            ...(!authChanged && existingYkt?.authSpent ? { authSpent: true } : {}),
           }
         : undefined,
       tuoj: tj ? { cookie: tj, username: tuojUser.trim() || undefined, via: o.tuojVia ?? tuojVia } : undefined,
@@ -307,6 +311,10 @@ export function ExtHwSettingsSection(): ReactNode {
           phone: parsed.phone ?? cur.yuketang?.phone,
           ...(parsed.userId ? { userId: parsed.userId } : {}),
           ...(parsed.auth ? { auth: parsed.auth } : {}),
+          // 导入的 Auth 与现有相同才保留消费标记；换了一张新票则重置。
+          ...(parsed.auth && parsed.auth === cur.yuketang?.auth && cur.yuketang?.authSpent
+            ? { authSpent: true }
+            : {}),
         },
       });
       setYktCookie(parsed.cookie);
@@ -568,7 +576,11 @@ export function ExtHwSettingsSection(): ReactNode {
                 setYktQrOpen(false);
                 void saveExtHwCreds(
                   credsWith({ ykt: credential.cookie, yktUserId: credential.userId, yktAuth: credential.auth }),
-                ).then(() => {
+                ).then(async () => {
+                  // 登录瞬间换票：Auth 只在此时可用（官方网页登录确认后同样立刻调 /pc/web_login）。
+                  if (credential.userId && credential.auth) {
+                    await renewYuketangSessionFromStored().catch(() => undefined);
+                  }
                   notify("yuketang", i18n("components.exthwsettingssection.a61cd4faa5ed"));
                   void refreshExtHw();
                 });

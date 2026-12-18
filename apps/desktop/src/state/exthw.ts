@@ -673,6 +673,11 @@ export function renewYuketangSessionFromStored(): Promise<boolean> {
       void logLine("YKT-RENEW skip：没有扫码换票凭据（需扫码一次启用）").catch(() => undefined);
       return false;
     }
+    if (cred.authSpent) {
+      // Auth 只在登录瞬间能换票，上一次已用掉；重放只会得到 401，不必再撞。
+      void logLine("YKT-RENEW skip：Auth 已消费（只在登录瞬间可换票）").catch(() => undefined);
+      return false;
+    }
     const owner = yuketangCredentialOwner();
     try {
       const next = await renewYuketangSession(cred, universalFetch);
@@ -681,18 +686,21 @@ export function renewYuketangSessionFromStored(): Promise<boolean> {
       if (cur.yuketang?.cookie !== cred.cookie) return false;
       if (yuketangCredentialOwner() !== owner) return false;
       if (owner && session.username !== owner) return false;
+      const rotated = Boolean(next.auth && next.auth !== cred.auth);
       await saveExtHwCreds({
         ...cur,
         yuketang: {
           ...cur.yuketang,
           cookie: next.cookie,
           ...(next.userId ? { userId: next.userId } : {}),
-          ...(next.auth ? { auth: next.auth } : {}),
+          ...(rotated ? { auth: next.auth } : {}),
+          // 服务端没轮换 Auth，说明这张票是一次性的：标记已消费，后续不再重试。
+          authSpent: !rotated,
         },
       });
       yktSession = { alive: true, checkedAt: Date.now(), userName: yktSession.userName };
       rebuild();
-      void logLine("YKT-RENEW ok：已用 UserID/Auth 换新会话").catch(() => undefined);
+      void logLine(`YKT-RENEW ok：已用 UserID/Auth 换新会话${rotated ? "（Auth 已轮换）" : "（Auth 已消费）"}`).catch(() => undefined);
       return true;
     } catch (e) {
       void logLine(`YKT-RENEW fail：${e instanceof Error ? e.message.slice(0, 400) : String(e).slice(0, 400)}`).catch(() => undefined);
