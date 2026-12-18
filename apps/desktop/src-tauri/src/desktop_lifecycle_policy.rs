@@ -12,13 +12,31 @@ pub trait Windows {
 #[derive(Default)]
 pub struct Lifecycle {
     main_closed: AtomicBool,
+    /// Windows tray resident: the tray icon keeps the app alive after main and
+    /// OH are both hidden; only an explicit quit exits the process.
+    tray_resident: AtomicBool,
 }
 
 impl Lifecycle {
+    /// Called once the Windows tray icon has been created successfully.
+    pub fn set_tray_resident(&self, resident: bool) {
+        self.tray_resident.store(resident, Ordering::SeqCst);
+    }
+
+    fn is_tray_resident(&self) -> bool {
+        self.tray_resident.load(Ordering::SeqCst)
+    }
+
     /// OH may continue in the background; retain main so an explicit reopen can
     /// use the same WebView/session. With no OH, close the whole application,
-    /// including any previously hidden overlay WebView.
+    /// including any previously hidden overlay WebView. With a tray resident,
+    /// closing main always hides it to the tray instead of exiting.
     pub fn close_main(&self, windows: &impl Windows) -> Result<(), String> {
+        if self.is_tray_resident() {
+            windows.hide_main()?;
+            self.main_closed.store(true, Ordering::SeqCst);
+            return Ok(());
+        }
         if windows.overlay_visible() {
             windows.hide_main()?;
             self.main_closed.store(true, Ordering::SeqCst);
@@ -41,6 +59,9 @@ impl Lifecycle {
     }
 
     pub fn overlay_hidden(&self, windows: &impl Windows) {
+        if self.is_tray_resident() {
+            return;
+        }
         if !windows.overlay_visible() && self.main_closed.swap(false, Ordering::SeqCst) {
             windows.exit();
         }
@@ -199,5 +220,33 @@ mod tests {
         assert!(!windows.main_visible.get());
         assert!(!windows.overlay_visible.get());
         assert_eq!(windows.exits.get(), 1);
+    }
+
+    #[test]
+    fn tray_resident_close_keeps_app_alive_without_visible_oh() {
+        let lifecycle = Lifecycle::default();
+        lifecycle.set_tray_resident(true);
+        let windows = open_windows();
+        windows.overlay_visible.set(false);
+        lifecycle.close_main(&windows).unwrap();
+        assert!(!windows.main_visible.get());
+        assert_eq!(windows.exits.get(), 0);
+        lifecycle.overlay_hidden(&windows);
+        assert_eq!(windows.exits.get(), 0);
+        lifecycle.activate_main(&windows).unwrap();
+        assert!(windows.main_visible.get());
+        assert_eq!(windows.exits.get(), 0);
+    }
+
+    #[test]
+    fn tray_resident_hiding_oh_after_main_close_keeps_process() {
+        let lifecycle = Lifecycle::default();
+        lifecycle.set_tray_resident(true);
+        let windows = open_windows();
+        lifecycle.close_main(&windows).unwrap();
+        windows.overlay_visible.set(false);
+        lifecycle.overlay_hidden(&windows);
+        assert_eq!(windows.exits.get(), 0);
+        assert!(!windows.main_visible.get());
     }
 }

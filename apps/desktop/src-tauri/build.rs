@@ -40,6 +40,16 @@ fn main() {
         }
     }
 
+    // Windows GNU 工具链：依赖树变大后 GNU ld 会把 rlib/静态库里的全局符号
+    // 自动导出到 cdylib，超过 PE 导出序号上限（16 位）时以
+    // `error: export ordinal too large` 失败。只导出显式声明的符号。
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
+    {
+        println!("cargo:rustc-link-arg-cdylib=-Wl,--exclude-libs,ALL");
+        println!("cargo:rustc-link-arg-cdylib=-Wl,--exclude-all-symbols");
+    }
+
     tauri_build::build()
 }
 

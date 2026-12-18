@@ -134,3 +134,44 @@ export function setOverlayClosedByUser(v: boolean): void {
     /* 隐私模式：忽略 */
   }
 }
+
+/** 原生侧可见性广播事件（Rust overlay_win::OVERLAY_STATE_EVENT） */
+const STATE_EVENT = "onethu-overlay://state";
+/** 主窗口内部派发的 DOM 事件名（设置页监听它刷新开关） */
+const VISIBILITY_CHANGED_EVENT = "onethu-overlay-visibility";
+
+function inTauriEnv(): boolean {
+  const g = globalThis as unknown as Record<string, unknown>;
+  return Boolean(g["__TAURI_INTERNALS__"] || g["__TAURI__"]);
+}
+
+/**
+ * 主窗口启动时安装：托盘菜单或其他原生入口隐藏/显示悬浮球后，原生会广播
+ * `onethu-overlay://state`；这里同步「本次已关闭」偏好并通知设置页开关。
+ * 悬浮球窗口不装（避免自己收到自己的状态）。
+ */
+export async function installOverlayVisibilitySync(): Promise<() => void> {
+  if (typeof window === "undefined" || !inTauriEnv()) return () => undefined;
+  try {
+    const { listen } = await import("@tauri-apps/api/event");
+    return await listen<{ visible?: unknown }>(STATE_EVENT, (ev) => {
+      const visible = ev.payload?.visible !== false;
+      setOverlayClosedByUser(!visible);
+      try {
+        window.dispatchEvent(new CustomEvent(VISIBILITY_CHANGED_EVENT, { detail: visible }));
+      } catch {
+        /* 旧 WebView 不支持 CustomEvent：忽略 */
+      }
+    });
+  } catch {
+    return () => undefined;
+  }
+}
+
+/** 设置页订阅悬浮球可见性变化（来自托盘菜单等原生入口） */
+export function onOverlayVisibilityChange(cb: (visible: boolean) => void): () => void {
+  if (typeof window === "undefined") return () => undefined;
+  const handler = (e: Event): void => cb(Boolean((e as CustomEvent).detail));
+  window.addEventListener(VISIBILITY_CHANGED_EVENT, handler);
+  return () => window.removeEventListener(VISIBILITY_CHANGED_EVENT, handler);
+}

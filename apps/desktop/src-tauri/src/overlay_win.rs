@@ -50,6 +50,8 @@ use tauri::{
 pub const OVERLAY_LABEL: &str = "oh-orb";
 /// 事件名（前端 `listen("onethu-overlay://event")`）
 pub const OVERLAY_EVENT: &str = "onethu-overlay://event";
+/// 可见性事件（发给主窗口：托盘/设置改变悬浮球显示状态时同步前端偏好）
+pub const OVERLAY_STATE_EVENT: &str = "onethu-overlay://state";
 /// 窗口装载的前端路由：App.tsx 见到 `window=overlay` 只渲染 GlobalOrb
 pub const OVERLAY_URL: &str = "index.html?window=overlay";
 
@@ -616,6 +618,7 @@ async fn ensure_window(app: &AppHandle) -> Result<WebviewWindow, String> {
             s.visible = false;
             s.ball = None;
             log("悬浮窗已销毁（下次 overlay_show 会重建）");
+            visibility_changed(&ev_app, false);
         }
         _ => {}
     });
@@ -626,6 +629,24 @@ async fn ensure_window(app: &AppHandle) -> Result<WebviewWindow, String> {
 }
 
 // ── 命令 ────────────────────────────────────────────────────────────────────
+
+/// 悬浮球当前是否真正可见（托盘菜单文案与切换逻辑用）。
+#[cfg(desktop)]
+pub fn is_visible(app: &AppHandle) -> bool {
+    app.get_webview_window(OVERLAY_LABEL)
+        .and_then(|win| win.is_visible().ok())
+        .unwrap_or_else(|| st().visible)
+}
+
+/// 广播可见性给主窗口并刷新 Windows 托盘菜单文案。
+#[cfg(desktop)]
+fn visibility_changed(app: &AppHandle, visible: bool) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.emit(OVERLAY_STATE_EVENT, serde_json::json!({ "visible": visible }));
+    }
+    #[cfg(target_os = "windows")]
+    crate::tray::sync_overlay_visible(app, visible);
+}
 
 /// 该平台是否支持系统级悬浮球（桌面 = true；Android/iOS = false，安卓走 onethu-overlay 插件）
 #[tauri::command]
@@ -674,6 +695,7 @@ pub async fn overlay_show(app: AppHandle) -> Result<(), String> {
             "show ball @({},{}) {}x{} 逻辑 scale={} reload={}",
             geo.x, geo.y, geo.lw, geo.lh, mon.scale, reload
         ));
+        visibility_changed(&app, true);
         Ok(())
     }
     #[cfg(not(desktop))]
@@ -690,6 +712,7 @@ pub fn overlay_hide(app: AppHandle) -> Result<(), String> {
     #[cfg(desktop)]
     {
         let Some(win) = app.get_webview_window(OVERLAY_LABEL) else {
+            visibility_changed(&app, false);
             return Ok(());
         };
         let was_visible = {
@@ -701,6 +724,7 @@ pub fn overlay_hide(app: AppHandle) -> Result<(), String> {
             v
         };
         if !was_visible {
+            visibility_changed(&app, false);
             return Ok(());
         }
         let ball = { st().ball };
@@ -711,6 +735,7 @@ pub fn overlay_hide(app: AppHandle) -> Result<(), String> {
         win.hide().map_err(|e| format!("隐藏悬浮窗失败：{e}"))?;
         let _ = win.emit(OVERLAY_EVENT, serde_json::json!({ "type": "closed" }));
         log("hide（本次关闭）");
+        visibility_changed(&app, false);
         crate::desktop_lifecycle::overlay_hidden(&app);
         // 隐藏态下把页面刷回球态：下次 overlay_show 立刻可用（否则页面卡在 hidden 分支，
         // 窗口虽显示但什么都不渲染）。若期间又被 show 回来就放弃这次刷新。
@@ -788,6 +813,7 @@ pub async fn overlay_set_mode(app: AppHandle, mode: String) -> Result<(), String
             geo.lw,
             geo.lh
         ));
+        visibility_changed(&app, true);
         Ok(())
     }
     #[cfg(not(desktop))]
