@@ -16,7 +16,7 @@ import { Btn } from "@onethu/gui";
  * 栏目管理（tabLayout）：栏目可选择隐藏 + ↑↓ 调序，localStorage 持久化；
  * 当前 tab 被隐藏时回落到第一个可见栏目。
  */
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { RootPageStar } from "../../components/Collect.js";
 import { Empty, PageHead, SegmentedOverflow } from "../../components/Layout.js";
 import { TabManageModal } from "../../components/TabManageModal.js";
@@ -33,14 +33,18 @@ import { GradIncomeTab } from "./GradIncomeTab.js";
 import { NetworkTab } from "./NetworkTab.js";
 import { useTabDirection } from "../../lib/motion.js";
 
+// Only load menus and build the search index on the first visit.
+const DiningTab = lazy(() => import("../dining/DiningTab.js"));
+
 export type LifeTab =
-  | "elec" | "water" | "washer" | "hygiene" | "card"
+  | "dining" | "elec" | "water" | "washer" | "hygiene" | "card"
   | "invoice" | "payroll" | "gradincome" | "network";
 
 export const TABS: Array<{ id: LifeTab; label: string }> = [
   { id: "washer", get label() { return i18n("pages.info.lifepage.6acfa1db6a62"); } },
   { id: "elec", get label() { return i18n("pages.info.dormtab.ab8cff9a597a"); } },
   { id: "water", get label() { return i18n("pages.info.dormtab.bb8c939d0fcd"); } },
+  { id: "dining", get label() { return i18n("dining.title"); } },
   { id: "hygiene", get label() { return i18n("pages.info.lifepage.41d497d6e07e"); } },
   { id: "card", get label() { return i18n("pages.info.lifepage.caf1f095b108"); } },
   { id: "invoice", get label() { return i18n("pages.info.lifepage.92341cf02c56"); } },
@@ -161,6 +165,13 @@ export function LifePage() {
           <div hidden={effTab !== "elec"} className={effTab === "elec" ? "tab-anim" : undefined} data-dir={tabDir}>{visited.has("elec") ? <ElectricityTab /> : null}</div>
           <div hidden={effTab !== "water"} className={effTab === "water" ? "tab-anim" : undefined} data-dir={tabDir}>{visited.has("water") ? <WaterTab /> : null}</div>
           <div hidden={effTab !== "washer"} className={effTab === "washer" ? "tab-anim" : undefined} data-dir={tabDir}>{visited.has("washer") ? <WasherTab deepBuildingId={navParams?.washerBuildingId} deepBuildingName={navParams?.washerBuildingName} deepProvider={navParams?.washerBuildingProvider} deepHlsh={navParams?.washerBuildingHlsh} deepMachine={navParams?.washerMachine} /> : null}</div>
+          <div hidden={effTab !== "dining"} className={effTab === "dining" ? "tab-anim" : undefined} data-dir={tabDir}>
+            {visited.has("dining") && (
+              <Suspense fallback={<div role="status">{i18n("dining.loading")}</div>}>
+                <DiningTab active={effTab === "dining"} />
+              </Suspense>
+            )}
+          </div>
           <div hidden={effTab !== "hygiene"} className={effTab === "hygiene" ? "tab-anim" : undefined} data-dir={tabDir}>{visited.has("hygiene") ? <HygieneTab /> : null}</div>
           <div hidden={effTab !== "card"} className={effTab === "card" ? "tab-anim" : undefined} data-dir={tabDir}>{visited.has("card") ? <CardTab /> : null}</div>
           <div hidden={effTab !== "invoice"} className={effTab === "invoice" ? "tab-anim" : undefined} data-dir={tabDir}>{visited.has("invoice") ? <InvoiceTab /> : null}</div>

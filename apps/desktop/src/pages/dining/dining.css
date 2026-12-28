@@ -1,0 +1,962 @@
+/* 本页复用 OneGUI 的表面、文字与操作色。食堂小图标只用于识别，不表示营业情况。 */
+.fd {
+  --ink: var(--og-content-1);
+  --sub: var(--og-content-3);
+  --line: var(--og-line-2);
+  --well: var(--og-surface-3);
+  --paper: var(--og-surface-1);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+  min-width: 0;
+  container-type: inline-size;
+  scroll-margin-block-start: 80px;
+}
+.fd,
+.fd * {
+  box-sizing: border-box;
+}
+.fd button,
+.fd select,
+.fd input {
+  font-family: inherit;
+  cursor: pointer;
+}
+.fd button:not(.og-btn):not(.og-icon-btn) {
+  -webkit-tap-highlight-color: transparent;
+}
+.fd button:focus-visible,
+.fd select:focus-visible {
+  outline: 2px solid var(--og-accent);
+  outline-offset: 2px;
+}
+.fd svg {
+  flex-shrink: 0;
+}
+.fd h2,
+.fd h3,
+.fd p,
+.fd dl,
+.fd dd {
+  margin: 0;
+}
+.fd h2 {
+  font-size: 24px;
+  line-height: 1.3;
+  letter-spacing: -0.04em;
+  font-weight: 720;
+}
+.fd h3 {
+  font-size: 18px;
+  font-weight: 680;
+  line-height: 1.4;
+}
+.fd b,
+.fd strong {
+  font-weight: 630;
+}
+.fd small {
+  display: block;
+  color: var(--sub);
+  font-size: 12px;
+  line-height: 1.55;
+  font-weight: 400;
+}
+.fd-tools,
+.fd-h,
+.fd-detail-actions,
+.fd-filter,
+.fd-controls > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.fd-tools {
+  margin: 2px 0 12px;
+}
+.fd-period-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.fd-periods {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 14px;
+  background: var(--well);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.fd .fd-periods button {
+  color: var(--og-content-2);
+  background: transparent;
+  white-space: nowrap;
+  font-size: 14px;
+  min-height: 34px;
+  flex: 1;
+  border: 0;
+  padding: 5px 18px;
+  border-radius: 10px;
+}
+.fd .fd-periods button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--og-content-inverse);
+  font-weight: 650;
+}
+.fd .fd-periods button[aria-pressed='false']:hover {
+  background: var(--paper);
+}
+.fd-hours {
+  grid-column: 1/-1;
+  display: grid;
+  gap: 5px;
+  padding: 17px 18px;
+  border-radius: 17px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.fd-hours b {
+  margin-bottom: 4px;
+  font-size: 16px;
+}
+.fd-hours small {
+  margin-top: 4px;
+}
+.fd-hours-note {
+  margin: -4px 0 10px 2px;
+}
+.fd-tools > button {
+  flex-shrink: 0;
+  min-height: 40px;
+}
+.fd-tools .fd-search,
+.fd-tools > :not(button) {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  max-width: none;
+}
+.fd-tools input {
+  font-size: 14px;
+}
+.fd-h {
+  justify-content: space-between;
+}
+.fd-home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(310px, 32%);
+  gap: 28px;
+  align-items: start;
+}
+.fd-home aside {
+  grid-area: 1 / 2;
+}
+.fd-halls {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.fd-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.fd .fd-hall,
+.fd .fd-star,
+.fd .fd-open,
+.fd .fd-back,
+.fd .fd-counters button,
+.fd .fd-samples button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  line-height: 1.45;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.fd .fd-hall {
+  gap: 14px;
+  justify-content: flex-start;
+  padding: 14px 17px;
+  min-height: 84px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  text-align: left;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 3%, transparent);
+}
+.fd-hall > svg {
+  margin-left: auto;
+  color: var(--sub);
+}
+.fd-hall b {
+  font-size: 16px;
+}
+.fd-hall small {
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.fd-flower {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--art) 11%, var(--paper));
+  color: color-mix(in srgb, var(--art) 86%, var(--ink));
+}
+.fd-c0 {
+  --art: #9655ad;
+}
+.fd-c1 {
+  --art: #2779ba;
+}
+.fd-c2 {
+  --art: #318473;
+}
+.fd-c3 {
+  --art: #b36920;
+}
+.fd-c4 {
+  --art: #b45180;
+}
+.fd-c5 {
+  --art: #b15331;
+}
+.fd-c6 {
+  --art: #447947;
+}
+.fd-c7 {
+  --art: #515ca7;
+}
+[data-og-scheme='dark'] .fd-flower {
+  color: color-mix(in srgb, var(--art) 55%, white);
+}
+.fd-c8 {
+  --art: #197d88;
+}
+.fd-date {
+  grid-column: 1/-1;
+  margin-top: 3px;
+}
+.fd-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 22px;
+  gap: 15px;
+  border-radius: 22px;
+  background: linear-gradient(
+    130deg,
+    color-mix(in srgb, #f4c379 14%, var(--paper)),
+    color-mix(in srgb, #f8c270 34%, var(--paper))
+  );
+  border: 1px solid color-mix(in srgb, #d4a770 28%, var(--line));
+}
+.fd-copy {
+  z-index: 1;
+}
+.fd-copy p {
+  margin-top: 5px;
+  color: var(--og-content-2);
+  font-size: 13px;
+}
+.fd-bowl {
+  width: 190px;
+  align-self: center;
+  margin: 2px 0 -2px;
+  order: 1;
+  pointer-events: none;
+}
+.fd-browse {
+  order: 2;
+}
+.fd .fd-samples button {
+  font-size: 13px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper) 78%, transparent);
+  border-radius: 100px;
+  flex: 1;
+  white-space: nowrap;
+}
+.fd .fd-browse {
+  min-height: 42px;
+  justify-content: center;
+  border-radius: 14px;
+}
+.fd-samples {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.fd .fd-related {
+  display: block;
+  margin-top: 6px;
+  padding: 10px;
+  color: var(--og-accent);
+  background: var(--well);
+  border-radius: 10px;
+}
+.fd .fd-samples button {
+  flex: none;
+  padding: 5px 12px;
+  color: var(--og-content-2);
+}
+.fd-home,
+.fd-panes,
+.fd-rows {
+  margin-bottom: 0;
+}
+.fd-panes .fd-rows {
+  margin-bottom: 0;
+}
+.fd .fd-back {
+  min-width: 32px;
+}
+.fd .fd-controls {
+  gap: 5px;
+  margin: 0 0 12px;
+}
+.fd-controls h3 small {
+  display: inline;
+  font-size: 12px;
+  margin-left: 4px;
+}
+.fd-controls > div {
+  gap: 3px;
+  flex-shrink: 0;
+}
+.fd-filter {
+  font-size: 13px;
+  flex-wrap: wrap;
+  margin-bottom: 15px;
+}
+.fd select {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 14px;
+  color: var(--ink);
+  padding: 6px 8px;
+  min-height: 35px;
+}
+.fd-filter select {
+  margin-left: 6px;
+}
+/* 紫荆园每层沿用现场招牌色，文字同时标明层数。 */
+.fd-zj1 {
+  --sign: #a34498;
+}
+.fd-zj2 {
+  --sign: #e1a30f;
+}
+.fd-zj3 {
+  --sign: #64a239;
+}
+.fd-zj4 {
+  --sign: #ec7725;
+}
+.fd-dot {
+  display: inline-block;
+  width: 0.73em;
+  height: 0.73em;
+  background: var(--sign);
+  border-radius: 50%;
+  vertical-align: 0.02em;
+  margin-right: 0.44em;
+}
+.fd-lone {
+  font-size: 13px;
+  color: var(--og-content-2);
+  margin-bottom: 12px;
+}
+.fd-floors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.fd .fd-floors button {
+  background: var(--paper);
+  color: var(--og-content-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-height: 38px;
+  min-width: 54px;
+  font-size: 14px;
+  padding: 7px 15px;
+  white-space: nowrap;
+}
+.fd .fd-floors button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--sign, var(--ink)) 14%, var(--paper));
+  color: var(--ink);
+  font-weight: 650;
+  border-color: var(--sign, var(--ink));
+}
+.fd-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.fd-zone small {
+  padding: 10px 10px 3px;
+  font-weight: 600;
+}
+.fd-panes {
+  display: grid;
+  grid-template-columns: clamp(122px, 19%, 206px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.fd-counters {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  position: sticky;
+  top: 12px;
+  max-height: 57vh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.fd .fd-counters button {
+  justify-content: flex-start;
+  padding: 12px 14px;
+  border-radius: 12px;
+  text-align: left;
+  color: var(--og-content-2);
+  min-height: 44px;
+  flex-shrink: 0;
+}
+.fd .fd-counters button[aria-pressed='true'] {
+  font-weight: 650;
+  background: var(--og-selection-fill);
+  color: var(--og-selection-ink);
+}
+.fd .fd-panes[class*='fd-zj']:not(.fd-zj0) .fd-counters button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--sign) 15%, var(--paper));
+  color: var(--ink);
+  box-shadow: inset 3px 0 var(--sign);
+}
+.fd-rows {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--paper);
+  min-width: 0;
+  padding: 0 16px;
+}
+.fd-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  line-height: 1.5;
+  min-height: 66px;
+}
+.fd-line + .fd-line {
+  border-top: 1px solid var(--line);
+}
+.fd .fd-open {
+  flex: 1;
+  min-width: 0;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  padding: 12px 0;
+  min-height: 63px;
+}
+.fd-open b {
+  font-size: 15px;
+}
+.fd-open em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--sub);
+  margin-left: 6px;
+}
+.fd-open strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.fd-open small {
+  margin-top: 3px;
+}
+.fd .fd-star {
+  width: 36px;
+  height: 40px;
+  border-radius: 13px;
+  color: var(--sub);
+  gap: 6px;
+  flex-shrink: 0;
+}
+.fd .fd-star[aria-pressed='true'] {
+  color: var(--og-warning);
+}
+.fd .fd-wide {
+  width: auto;
+  padding: 6px 11px;
+  background: var(--well);
+}
+.fd-empty {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 34px 12px;
+  text-align: center;
+  color: var(--sub);
+}
+.fd-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+.fd-detail strong {
+  font-size: 24px;
+  font-weight: 680;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.fd-detail dl {
+  background: var(--well);
+  padding: 10px 16px;
+  border-radius: 16px;
+}
+.fd-detail dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 7px 0;
+}
+.fd-detail dt {
+  color: var(--sub);
+  flex-shrink: 0;
+}
+.fd-detail dd {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.fd-detail-actions > * {
+  flex: 1;
+  min-height: 40px;
+}
+@media (hover: hover) {
+  .fd .fd-hall:hover,
+  .fd .fd-samples button:hover {
+    border-color: var(--og-line-3);
+    box-shadow: 0 3px 9px color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+  .fd .fd-open:hover b {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .fd .fd-star:hover,
+  .fd .fd-counters button:hover {
+    background: var(--well);
+  }
+}
+@container (max-width:820px) {
+  .fd-home {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    align-items: stretch;
+  }
+  .fd-home aside {
+    display: contents;
+  }
+  .fd-samples {
+    display: none;
+  }
+  .fd-hero {
+    gap: 12px;
+    padding: 18px 20px;
+  }
+  .fd-bowl {
+    position: absolute;
+    z-index: -1;
+    right: 4%;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 27%;
+    max-width: 192px;
+  }
+  .fd-browse {
+    max-width: 62%;
+  }
+  .fd-hall {
+    border-radius: 16px;
+  }
+  .fd .fd-hall {
+    gap: 9px;
+    padding: 12px;
+  }
+}
+@container (min-width:1000px) {
+  .fd-grid:has(.fd-hall:nth-child(3)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .fd .fd-hall {
+    padding-inline: 14px;
+    gap: 11px;
+  }
+}
+@container (max-width:540px) {
+  .fd-period-bar {
+    gap: 5px;
+    margin-bottom: 10px;
+  }
+  .fd-periods:lang(en) button {
+    font-size: 12px;
+    padding-inline: 4px;
+    flex: auto;
+  }
+  .fd-periods {
+    width: 100%;
+    gap: 2px;
+    padding: 3px;
+  }
+  .fd .fd-periods button {
+    padding: 5px 1px;
+    font-size: 13px;
+    min-height: 32px;
+  }
+  .fd-period-bar small {
+    font-size: 11.5px;
+    margin-left: 3px;
+  }
+  .fd-grid:not(:has(.fd-hall:nth-child(2))) .fd-hall {
+    grid-column: 1/-1;
+  }
+  .fd-grid:not(:has(.fd-hall:nth-child(3))) .fd-date {
+    grid-column: 1/-1;
+    max-width: none;
+    margin: 0 3px;
+  }
+  .fd .fd-controls {
+    margin-bottom: 8px;
+  }
+  .fd-floors {
+    gap: 4px;
+    margin-bottom: 10px;
+  }
+  .fd .fd-floors button {
+    flex: 1;
+    font-size: 13px;
+    padding: 6px 3px;
+    min-width: 0;
+    border-radius: 10px;
+  }
+  .fd-floors .fd-dot {
+    margin-right: 4px;
+  }
+  .fd-zone small {
+    padding: 8px 5px 3px;
+  }
+  .fd-lone {
+    margin-bottom: 8px;
+  }
+  .fd-tools {
+    gap: 7px;
+    margin: 0 0 13px;
+  }
+  .fd-tools input {
+    font-size: 14px;
+  }
+  .fd-h h3 {
+    font-size: 16px;
+  }
+  .fd-hero {
+    gap: 10px;
+    padding: 16px;
+    border-radius: 18px;
+  }
+  .fd-copy h2 {
+    font-size: 21px;
+  }
+  .fd-copy p {
+    display: none;
+  }
+  .fd-bowl {
+    width: 37%;
+    right: 2.5%;
+  }
+  .fd .fd-browse {
+    min-height: 35px;
+    max-width: 60%;
+    font-size: 13px;
+  }
+  .fd-grid {
+    gap: 9px;
+    margin-top: 10px;
+  }
+  .fd .fd-hall {
+    min-height: 72px;
+    border-radius: 15px;
+    gap: 9px;
+    padding: 11px;
+  }
+  .fd-hall b {
+    font-size: 15px;
+  }
+  .fd-hall > svg {
+    display: none;
+  }
+  .fd-hall small {
+    font-size: 11.5px;
+    margin-top: 1px;
+  }
+  .fd-flower {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+  }
+  .fd-flower svg {
+    width: 21px;
+    height: 21px;
+  }
+  .fd-home {
+    gap: 15px;
+  }
+  .fd-date {
+    margin-top: 12px;
+  }
+  .fd-panes {
+    grid-template-columns: 25% minmax(0, 1fr);
+    gap: 6px;
+  }
+  .fd .fd-counters button {
+    font-size: 13px;
+    padding: 10px 8px;
+    word-break: break-word;
+  }
+  .fd-rows {
+    padding: 0 10px;
+    border-radius: 14px;
+  }
+  .fd-panes .fd-rows {
+    padding: 0 0 0 7px;
+    background: transparent;
+    border: 0;
+  }
+  .fd-panes .fd-line,
+  .fd .fd-open {
+    gap: 3px;
+  }
+  .fd .fd-star:not(.fd-wide) {
+    width: 32px;
+  }
+  .fd .fd-open b,
+  .fd .fd-open strong {
+    font-size: 13.5px;
+  }
+  .fd-controls h3 small {
+    display: block;
+    margin: 0;
+  }
+  .fd-panes .fd-line small {
+    font-size: 11.5px;
+  }
+}
+@container (max-width:310px) {
+  .fd-bowl {
+    width: 29%;
+  }
+  .fd .fd-browse {
+    max-width: 69%;
+  }
+  .fd .fd-hall {
+    gap: 6px;
+    padding: 8px;
+  }
+  .fd-flower {
+    width: 30px;
+    height: 32px;
+  }
+  .fd-panes .fd-open {
+    display: block;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fd * {
+    transition: none !important;
+  }
+}
+
+/* 内置页面沿用宿主导航。只收紧选中食堂栏目时的空白，切换到其他栏目即还原。 */
+.page-head-host:has(~ .tab-anim > .fd) .og-pagehead {
+  align-items: center;
+}
+.page-head-host:has(~ .tab-anim > .fd) .og-pagehead-main {
+  flex: 1 1 auto;
+}
+.page-head-host:has(~ .tab-anim > .fd) .og-pagehead-actions {
+  flex: 0 1 auto;
+}
+.tab-anim > .fd .fd-hall b {
+  color: var(--ink);
+}
+.tab-anim > .fd .fd-hall .fd-flower svg {
+  color: inherit;
+}
+.tab-anim > .fd .fd-hall .fd-flower svg path {
+  stroke: currentColor;
+}
+.tab-anim > .fd .fd-rows,
+.tab-anim > .fd .fd-counters {
+  max-height: clamp(245px, calc(100dvh - 630px), 720px);
+  overflow: auto;
+  scroll-padding-block: 10px;
+  scrollbar-width: thin;
+}
+@media (min-width: 900px) and (max-height: 950px) {
+  .tab-anim > .fd .fd-grid {
+    gap: 10px;
+  }
+  .tab-anim > .fd .fd-hall {
+    min-height: 82px;
+    padding-block: 10px;
+  }
+  .tab-anim > .fd .fd-bowl {
+    width: 157px;
+  }
+  .tab-anim > .fd .fd-hero {
+    padding: 18px;
+    gap: 11px;
+  }
+
+}
+@media (max-width: 600px) {
+  .tab-anim > .fd .fd-samples {
+    display: none;
+  }
+  html:root.is-phone .page-head-host:has(~ .tab-anim > .fd) .og-pagehead-main {
+    flex: 1 0 auto;
+  }
+  html:root.is-phone .page-head-host:has(~ .tab-anim > .fd) .og-pagehead-actions {
+    flex: 0 1 auto;
+  }
+  html:root.is-phone .page-anim:has(> .tab-anim > .fd) > .page-head-host {
+    margin-bottom: 0;
+  }
+  html:root.is-phone .page-anim:has(> .tab-anim > .fd) .og-pagehead {
+    margin-block: 0 8px;
+  }
+  html:root.is-phone .page-anim:has(> .tab-anim > .fd) .seg-indi {
+    height: 5px;
+    margin-block: 4px;
+  }
+  .tab-anim > .fd .fd-tools {
+    margin-bottom: 10px;
+  }
+  .tab-anim > .fd .fd-grid {
+    margin-top: 7px;
+  }
+  .tab-anim > .fd .fd-hall {
+    min-height: 52px;
+    padding: 5px 9px;
+  }
+  .tab-anim > .fd .fd-date {
+    grid-column: auto;
+    align-self: center;
+    font-size: 11px;
+    line-height: 1.5;
+    margin: 0 4px;
+    max-width: 119px;
+    text-wrap: pretty;
+  }
+  .tab-anim > .fd .fd-hero {
+    padding: 9px 14px;
+    gap: 6px;
+  }
+  .tab-anim > .fd .fd-rows,
+  .tab-anim > .fd .fd-counters {
+    max-height: max(255px, calc(100dvh - 520px));
+  }
+  .tab-anim > .fd .fd-hall small {
+    font-size: 11px;
+  }
+  .tab-anim > .fd .fd-period-bar {
+    margin-bottom: 8px;
+    gap: 3px;
+  }
+  .tab-anim > .fd .fd-grid {
+    gap: 5px;
+  }
+  .tab-anim > .fd .fd-home {
+    gap: 8px;
+  }
+  .tab-anim > .fd .fd-copy h2 { font-size: 17px; }
+  .tab-anim > .fd .fd-period-bar:has(button:last-child[aria-pressed="true"]) small { display: none; }
+  .tab-anim > .fd .fd-home:has(.fd-hall:nth-child(3)) .fd-bowl {
+    width: 31%;
+  }
+}
+
+@container (max-width: 920px) {
+  .fd-samples { display: none; }
+}
+@container (max-width: 410px) {
+  .fd-detail-actions { gap: 6px; }
+  .fd-detail-actions .og-btn { min-width: 0; padding-inline: 7px; font-size: 13px; }
+  .fd .fd-line .fd-open strong { font-size: 13px; }
+  .fd .fd-line .fd-open small { overflow-wrap: anywhere; }
+}
+@media (min-width: 900px) and (max-height: 815px) {
+  .tab-anim > .fd .fd-hall { min-height: 69px; padding-block: 7px; }
+  .tab-anim > .fd .fd-bowl { width: 118px; }
+  .tab-anim > .fd .fd-hero { gap: 8px; padding: 14px; }
+  .tab-anim > .fd .fd-grid { margin-top: 8px; gap: 7px; }
+  .tab-anim > .fd .fd-period-bar { margin-bottom: 10px; }
+}
+
+/* 实用模式没有完整模式的两排顶部工具栏，给底部悬浮导航留出可见空间。 */
+@media (min-width: 900px) {
+  html:not(.is-phone) .explorer-shell.is-simple > .content.explorer-content:has(.tab-anim > .fd) {
+    padding-top: clamp(74px, calc(100dvh - 650px), 118px) !important;
+  }
+  .tab-anim > .fd .fd-rows,
+  .tab-anim > .fd .fd-counters { max-height: clamp(230px, calc(100dvh - 555px), 760px); }
+}
+@container (max-width: 334px) {
+  .fd .fd-hall .fd-flower { width: 28px; height: 31px; }
+  .fd .fd-hall .fd-flower svg { width: 18px; height: 18px; }
+  .tab-anim > .fd .fd-hall { padding-inline: 6px; gap: 5px; }
+  .fd .fd-hall small { letter-spacing: -.25px; }
+  .fd-tools .og-btn { padding-inline: 9px; }
+  .fd-tools input::placeholder { font-size: 12px; }
+}
+@container (max-width: 300px) {
+  .fd .fd-hall .fd-flower { display: none; }
+}
+@media (max-width: 600px) and (max-height: 790px) {
+  .tab-anim > .fd .fd-home:has(.fd-hall:nth-child(3)) .fd-hero .fd-copy { display: none; }
+}
+
+/* 矮屏电脑只收紧生活页里已展开的食堂，避开底部工具条。 */
+@media (min-width: 900px) and (max-height: 740px) {
+  .simple-panel .page-anim:has(> .tab-anim > .fd) > .page-head-host { margin-bottom: 8px; }
+  .simple-panel .tab-anim > .fd { margin-top: -15px; }
+  .simple-panel .tab-anim > .fd .fd-tools { margin-bottom: 7px; }
+  .simple-panel .tab-anim > .fd .fd-bowl { width: 105px; }
+  .simple-panel .tab-anim > .fd .fd-hall { min-height: 63px; }
+  .simple-panel .tab-anim > .fd .fd-hero { gap: 6px; }
+  .simple-panel .tab-anim > .fd .fd-hours { padding: 12px 16px; }
+}
